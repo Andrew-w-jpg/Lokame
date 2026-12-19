@@ -1,0 +1,3313 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="LookLab 3D">
+<meta name="theme-color" content="#F5F5F7" id="meta-theme">
+<title>LookLab 3D — Гардероб и рандомайзер образов</title>
+<script src="./three.min.js"></script>
+<style>
+  :root {
+    --bg: #F5F5F7;
+    --surface: #FFFFFF;
+    --surface-2: #ECECEF;
+    --surface-glass: rgba(255, 255, 255, 0.84);
+    --text: #111216;
+    --text-muted: #6C6E76;
+    --border: rgba(17, 18, 22, 0.08);
+    --accent: #18191D;
+    --accent-fg: #FFFFFF;
+    --brand: #C46A4A;
+    --brand-soft: rgba(196, 106, 74, 0.13);
+    --ok: #237A50;
+    --ok-soft: rgba(35, 122, 80, 0.12);
+    --warn: #B06A00;
+    --danger: #C23B3B;
+    --danger-soft: rgba(194, 59, 59, 0.12);
+    --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.04);
+    --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.08);
+    --radius: 18px;
+    --radius-sm: 12px;
+    --nav-h: 66px;
+    --safe-t: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+    --safe-b: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  }
+
+  [data-theme="dark"] {
+    --bg: #0F1014;
+    --surface: #181A20;
+    --surface-2: #22252D;
+    --surface-glass: rgba(24, 26, 32, 0.84);
+    --text: #F4F5F7;
+    --text-muted: #9397A3;
+    --border: rgba(255, 255, 255, 0.09);
+    --accent: #F4F5F7;
+    --accent-fg: #0F1014;
+    --brand: #DF8160;
+    --brand-soft: rgba(223, 129, 96, 0.18);
+    --ok: #55C28D;
+    --ok-soft: rgba(85, 194, 141, 0.16);
+    --danger: #EA6D6D;
+    --danger-soft: rgba(234, 109, 109, 0.16);
+    --shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.35);
+    --shadow-md: 0 12px 34px rgba(0, 0, 0, 0.5);
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+    font-size: 14px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior: none;
+  }
+
+  button, input, select, textarea {
+    font-family: inherit;
+    color: inherit;
+  }
+
+  button {
+    border: 0;
+    background: none;
+    padding: 0;
+    cursor: pointer;
+  }
+
+  /* App Shell */
+  .app {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* Persistent 3D Stage (reused smoothly between Look and Avatar tabs) */
+  #stage-host {
+    position: relative;
+    width: 100%;
+    height: 54vh;
+    min-height: 300px;
+    flex-shrink: 0;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 35%, #FFFFFF 0%, #EAECEF 100%);
+    transition: height 0.28s cubic-bezier(.22, 1, .36, 1), background 0.3s ease;
+  }
+
+  [data-theme="dark"] #stage-host {
+    background: radial-gradient(circle at 50% 35%, #23262F 0%, #111318 100%);
+  }
+
+  #stage-host.compact-stage {
+    height: 34vh;
+    min-height: 220px;
+  }
+
+  #stage-host.hidden-stage {
+    display: none;
+  }
+
+  #gl-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    touch-action: none;
+    cursor: grab;
+  }
+
+  #gl-canvas:active {
+    cursor: grabbing;
+  }
+
+  .webgl-fallback {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 10px;
+    padding: 20px;
+    text-align: center;
+    color: var(--text-muted);
+    background: var(--surface-2);
+  }
+
+  /* Overlays inside 3D Stage */
+  .stage-topbar {
+    position: absolute;
+    top: calc(var(--safe-t) + 10px);
+    left: 12px;
+    right: 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+    z-index: 6;
+  }
+
+  .stage-topbar > * {
+    pointer-events: auto;
+  }
+
+  .glass-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: 999px;
+    background: var(--surface-glass);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .glass-pill.ok { color: var(--ok); }
+  .glass-pill.brand { color: var(--brand); }
+
+  .cam-pills {
+    position: absolute;
+    bottom: 12px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    z-index: 6;
+    pointer-events: none;
+  }
+
+  .cam-scroll {
+    display: flex;
+    gap: 5px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    pointer-events: auto;
+    padding: 2px;
+  }
+  .cam-scroll::-webkit-scrollbar { display: none; }
+
+  .cam-btn {
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 999px;
+    background: var(--surface-glass);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    box-shadow: var(--shadow-sm);
+    transition: all 0.14s ease;
+  }
+
+  .cam-btn.active {
+    background: var(--accent);
+    color: var(--accent-fg);
+    border-color: var(--accent);
+  }
+
+  .cam-icon-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 999px;
+    background: var(--surface-glass);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    pointer-events: auto;
+    font-size: 13px;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .cam-icon-btn.active {
+    background: var(--brand);
+    color: #fff;
+    border-color: var(--brand);
+  }
+
+  /* Scrollable main area for each tab */
+  .views-wrap {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: calc(var(--nav-h) + var(--safe-b) + 18px);
+  }
+
+  .view {
+    display: none;
+    padding: 12px 14px 20px;
+    max-width: 960px;
+    margin: 0 auto;
+    width: 100%;
+  }
+
+  .view.active {
+    display: block;
+    animation: fadeIn 0.2s ease;
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Sticky view header (for non-3D tabs) */
+  .page-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    padding: calc(var(--safe-t) + 10px) 14px 10px;
+    margin: -12px -14px 12px;
+    background: color-mix(in srgb, var(--bg) 90%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .page-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  .page-title {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+  }
+
+  .subtitle {
+    font-size: 12px;
+    color: var(--text-muted);
+    font-weight: 500;
+  }
+
+  /* Look Controls Panel */
+  .layer-chips-row {
+    display: flex;
+    gap: 7px;
+    overflow-x: auto;
+    padding: 2px 0 8px;
+    scrollbar-width: none;
+  }
+  .layer-chips-row::-webkit-scrollbar { display: none; }
+
+  .layer-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 10px;
+    border-radius: 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
+    white-space: nowrap;
+    flex-shrink: 0;
+    min-height: 44px;
+    transition: transform 0.12s ease, border-color 0.15s ease;
+  }
+
+  .layer-chip:active { transform: scale(0.96); }
+  .layer-chip.locked { border-color: var(--brand); background: var(--brand-soft); }
+
+  .dot-swatch {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 1px solid rgba(0, 0, 0, 0.18);
+    flex-shrink: 0;
+  }
+
+  .lc-text {
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+  }
+  .lc-cat {
+    font-size: 9.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    line-height: 1.1;
+  }
+  .lc-name {
+    font-size: 12.5px;
+    font-weight: 600;
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.25;
+  }
+
+  .lc-lock {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    background: var(--surface-2);
+  }
+  .lc-lock.on {
+    background: var(--brand);
+    color: #fff;
+  }
+
+  .quick-toggles {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+
+  .toggle-pill {
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    font-size: 12px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .toggle-pill.active {
+    background: var(--accent);
+    color: var(--accent-fg);
+    border-color: var(--accent);
+  }
+
+  /* Primary Look Dock */
+  .look-dock {
+    display: grid;
+    grid-template-columns: 46px 1fr 46px 46px;
+    gap: 8px;
+    align-items: center;
+    margin-top: 4px;
+  }
+
+  .btn {
+    min-height: 48px;
+    padding: 0 16px;
+    border-radius: 15px;
+    font-size: 14px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow-sm);
+    transition: transform 0.12s ease, opacity 0.15s ease;
+  }
+  .btn:active { transform: scale(0.96); }
+  .btn:disabled { opacity: 0.4; pointer-events: none; }
+
+  .btn-primary {
+    background: var(--accent);
+    color: var(--accent-fg);
+    border-color: var(--accent);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+  }
+
+  .btn-brand {
+    background: var(--brand);
+    color: #fff;
+    border-color: var(--brand);
+  }
+
+  .btn-sm {
+    min-height: 36px;
+    padding: 0 12px;
+    font-size: 12.5px;
+    border-radius: 11px;
+  }
+
+  .icon-square {
+    width: 46px;
+    height: 48px;
+    border-radius: 15px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    display: grid;
+    place-items: center;
+    font-size: 17px;
+    box-shadow: var(--shadow-sm);
+  }
+  .icon-square:active { transform: scale(0.94); }
+
+  /* Cards */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .card + .card { margin-top: 10px; }
+
+  .label {
+    display: block;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    margin-bottom: 7px;
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .chips-scroll {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .chips-scroll::-webkit-scrollbar { display: none; }
+
+  .chip {
+    min-height: 34px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid transparent;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+
+  .chip.active {
+    background: var(--accent);
+    color: var(--accent-fg);
+  }
+
+  /* Wardrobe 2D Grid */
+  .wardrobe-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+
+  @media (min-width: 680px) {
+    .wardrobe-grid { grid-template-columns: repeat(3, 1fr); }
+  }
+
+  .item-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-shadow: var(--shadow-sm);
+    position: relative;
+    cursor: pointer;
+    transition: transform 0.12s ease;
+  }
+  .item-card:active { transform: scale(0.97); }
+  .item-card.laundry { opacity: 0.62; }
+
+  .item-thumb {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    border-radius: 12px;
+    background: var(--surface-2);
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .item-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .item-thumb svg {
+    width: 78%;
+    height: 78%;
+  }
+
+  .laundry-badge {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 7px;
+    border-radius: 999px;
+    background: var(--danger-soft);
+    color: var(--danger);
+    backdrop-filter: blur(6px);
+  }
+
+  .item-name {
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.25;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .item-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-muted);
+    font-weight: 600;
+  }
+
+  .fab {
+    position: fixed;
+    right: 16px;
+    bottom: calc(var(--nav-h) + var(--safe-b) + 16px);
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: var(--brand);
+    color: #fff;
+    font-size: 28px;
+    font-weight: 400;
+    display: none;
+    place-items: center;
+    box-shadow: 0 10px 26px rgba(196, 106, 74, 0.4);
+    z-index: 25;
+  }
+  .fab.visible { display: grid; }
+  .fab:active { transform: scale(0.92); }
+
+  /* Combo Grid */
+  .combo-stats {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .combo-big {
+    font-size: 26px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    color: var(--brand);
+  }
+  .combo-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+  @media (min-width: 680px) {
+    .combo-grid { grid-template-columns: repeat(3, 1fr); }
+  }
+  .combo-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 9px;
+    cursor: pointer;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .combo-card:active { transform: scale(0.97); }
+  .collage-box {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    background: var(--surface-2);
+    border-radius: 11px;
+    padding: 5px;
+    aspect-ratio: 1 / 1;
+  }
+  .collage-cell {
+    background: var(--surface);
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+  }
+  .collage-cell svg { width: 82%; height: 82%; }
+
+  /* Favorites */
+  .fav-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  @media (min-width: 680px) {
+    .fav-grid { grid-template-columns: repeat(2, 1fr); }
+  }
+  .fav-card {
+    display: grid;
+    grid-template-columns: 96px 1fr;
+    gap: 12px;
+    padding: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    align-items: center;
+    box-shadow: var(--shadow-sm);
+  }
+
+  /* Sliders (Avatar tab) */
+  .slider-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 12px;
+  }
+  .slider-head {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .slider-val { color: var(--brand); font-variant-numeric: tabular-nums; }
+  input[type="range"] {
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    accent-color: var(--brand);
+    cursor: pointer;
+  }
+
+  .swatch-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .swatch {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.16);
+    cursor: pointer;
+  }
+  .swatch.active {
+    border-color: var(--brand);
+    transform: scale(1.1);
+  }
+
+  /* Bottom Navigation */
+  .bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: calc(var(--nav-h) + var(--safe-b));
+    padding: 6px 6px calc(var(--safe-b) + 6px);
+    background: var(--surface-glass);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border-top: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    z-index: 40;
+  }
+
+  .nav-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    border-radius: 14px;
+    color: var(--text-muted);
+    font-size: 10.5px;
+    font-weight: 600;
+    transition: color 0.15s ease, background 0.15s ease;
+  }
+  .nav-btn svg { width: 22px; height: 22px; }
+  .nav-btn.active {
+    color: var(--text);
+    background: var(--surface-2);
+  }
+
+  /* Bottom Sheet Modal */
+  .sheet-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(10, 11, 14, 0.5);
+    backdrop-filter: blur(4px);
+    z-index: 80;
+    display: none;
+    align-items: flex-end;
+    justify-content: center;
+  }
+  .sheet-backdrop.open { display: flex; }
+
+  .sheet {
+    width: 100%;
+    max-width: 560px;
+    max-height: 92vh;
+    overflow-y: auto;
+    background: var(--surface);
+    border-radius: 26px 26px 0 0;
+    padding: 10px 16px calc(var(--safe-b) + 22px);
+    animation: slideUp 0.24s cubic-bezier(.22, 1, .36, 1);
+  }
+  @media (min-width: 720px) {
+    .sheet-backdrop { align-items: center; }
+    .sheet { border-radius: 26px; }
+  }
+  @keyframes slideUp {
+    from { transform: translateY(40px); opacity: 0.7; }
+    to { transform: translateY(0); opacity: 1; }
+  }
+
+  .sheet-handle {
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border);
+    margin: 2px auto 12px;
+  }
+
+  .input, select, textarea {
+    width: 100%;
+    min-height: 44px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    padding: 0 12px;
+    font-size: 14px;
+    outline: none;
+  }
+  .input:focus, select:focus { border-color: var(--brand); background: var(--surface); }
+
+  .two-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .subtype-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 7px;
+  }
+  .subtype-btn {
+    padding: 8px 6px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    text-align: center;
+  }
+  .subtype-btn.active {
+    border-color: var(--brand);
+    background: var(--brand-soft);
+    color: var(--brand);
+  }
+  .subtype-btn svg { width: 34px; height: 34px; }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: calc(var(--nav-h) + var(--safe-b) + 18px);
+    transform: translateX(-50%) translateY(16px);
+    background: #18191D;
+    color: #fff;
+    padding: 10px 16px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.22s ease;
+    z-index: 120;
+    max-width: 90vw;
+    text-align: center;
+    box-shadow: var(--shadow-md);
+  }
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  .empty {
+    text-align: center;
+    padding: 36px 16px;
+    color: var(--text-muted);
+    font-size: 13.5px;
+    grid-column: 1 / -1;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Persistent 3D Stage -->
+  <div id="stage-host">
+    <canvas id="gl-canvas"></canvas>
+    <div class="webgl-fallback" id="webgl-fallback">
+      <div style="font-size:32px;">🧍</div>
+      <strong>WebGL недоступен на этом устройстве</strong>
+      <div style="font-size:12.5px;">Вы всё равно можете пользоваться 2D-гардеробом, комбинациями и избранным.</div>
+    </div>
+
+    <div class="stage-topbar">
+      <span class="glass-pill" id="stage-badge">LookLab 3D</span>
+      <span class="glass-pill ok" id="harmony-badge">94% • База</span>
+    </div>
+
+    <div class="cam-pills">
+      <div class="cam-scroll">
+        <button class="cam-btn active" data-cam="full">Всё</button>
+        <button class="cam-btn" data-cam="top">Верх</button>
+        <button class="cam-btn" data-cam="shoes">Обувь</button>
+        <button class="cam-btn" data-cam="angle">3/4</button>
+        <button class="cam-btn" data-cam="back">Спина</button>
+      </div>
+      <button class="cam-icon-btn" id="btn-autorotate" title="Авто-вращение">⟳</button>
+    </div>
+  </div>
+
+  <!-- Scrollable Views -->
+  <div class="views-wrap" id="views-wrap">
+    <!-- TAB 1: LOOK -->
+    <section id="view-look" class="view active">
+      <div class="layer-chips-row" id="look-layer-chips"></div>
+
+      <div class="quick-toggles">
+        <button class="toggle-pill" id="btn-toggle-outer">Слой: вкл</button>
+        <button class="toggle-pill" id="btn-toggle-tuck">Навыпуск</button>
+        <button class="toggle-pill" id="btn-rand-mode">Режим: Гармония HSL</button>
+      </div>
+
+      <div class="look-dock">
+        <button class="icon-square" id="btn-hist-back" title="Назад">←</button>
+        <button class="btn btn-primary" id="btn-randomize">✦ Собрать образ</button>
+        <button class="icon-square" id="btn-fav-open" title="В избранное">♡</button>
+        <button class="icon-square" id="btn-export-png" title="Сохранить PNG">↓</button>
+      </div>
+
+      <div class="card" style="margin-top:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <span class="label" style="margin:0;">Сезон для подбора</span>
+          <span class="subtitle" id="combo-count-inline">0 комбо</span>
+        </div>
+        <div class="chips" id="look-season-chips"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: WARDROBE (strictly 2D) -->
+    <section id="view-wardrobe" class="view">
+      <div class="page-header">
+        <div class="page-title-row">
+          <div>
+            <h1 class="page-title">Гардероб</h1>
+            <div class="subtitle" id="wardrobe-count">0 вещей</div>
+          </div>
+          <button class="btn btn-brand btn-sm" id="btn-add-top">+ Вещь</button>
+        </div>
+        <input type="search" class="input" id="wardrobe-search" placeholder="Поиск по названию или бренду..." style="margin-bottom:8px;">
+        <div class="chips-scroll" id="wardrobe-cat-chips"></div>
+      </div>
+
+      <div class="wardrobe-grid" id="wardrobe-grid"></div>
+    </section>
+
+    <!-- TAB 3: COMBO -->
+    <section id="view-combo" class="view">
+      <div class="page-header">
+        <div class="page-title-row">
+          <div>
+            <h1 class="page-title">Комбо</h1>
+            <div class="subtitle" id="combo-formula-text">Точный расчёт комбинаций</div>
+          </div>
+        </div>
+        <div class="chips-scroll" id="combo-filter-chips"></div>
+      </div>
+
+      <div class="card" style="margin-bottom:12px;">
+        <div class="combo-stats">
+          <div class="combo-big" id="combo-total-big">0</div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input type="number" class="input" id="combo-jump-num" placeholder="№" min="1" style="width:92px;min-height:36px;">
+            <button class="btn btn-sm" id="btn-combo-jump">Перейти</button>
+          </div>
+        </div>
+        <div class="subtitle" id="combo-note">Тапните на любую карточку, чтобы сразу примерить на 3D-аватара.</div>
+      </div>
+
+      <div class="combo-grid" id="combo-grid"></div>
+      <div style="display:flex;justify-content:center;gap:8px;margin-top:14px;">
+        <button class="btn btn-sm" id="btn-combo-prev">← Назад</button>
+        <span class="glass-pill" id="combo-page-label">Стр. 1</span>
+        <button class="btn btn-sm" id="btn-combo-next">Ещё →</button>
+      </div>
+    </section>
+
+    <!-- TAB 4: FAVORITES -->
+    <section id="view-favorites" class="view">
+      <div class="page-header">
+        <div class="page-title-row">
+          <div>
+            <h1 class="page-title">Избранное</h1>
+            <div class="subtitle" id="fav-count">0 сохранённых образов</div>
+          </div>
+        </div>
+      </div>
+      <div class="fav-grid" id="fav-grid"></div>
+    </section>
+
+    <!-- TAB 5: AVATAR -->
+    <section id="view-avatar" class="view">
+      <div class="card" style="margin-bottom:10px;padding:10px 14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span style="font-weight:700;font-size:13px;">Анатомическая сводка</span>
+          <span class="glass-pill brand" id="anatomy-summary">7.6 гол. • Пах 48% • Плечи/бёдра 1.28</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <span class="label">Пресет телосложения</span>
+        <div class="chips" id="av-presets"></div>
+      </div>
+
+      <div class="card">
+        <span class="label">Пропорции тела (live 3D)</span>
+        <div class="slider-row">
+          <div class="slider-head"><span>Рост</span><span class="slider-val" id="val-height">178 см</span></div>
+          <input type="range" id="sl-height" min="155" max="198" step="1" value="178">
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>Канон голов</span><span class="slider-val" id="val-heads">7.6</span></div>
+          <input type="range" id="sl-heads" min="7.0" max="8.5" step="0.1" value="7.6">
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>Ширина плеч</span><span class="slider-val" id="val-shoulders">1.00</span></div>
+          <input type="range" id="sl-shoulders" min="0.82" max="1.22" step="0.02" value="1">
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>Талия</span><span class="slider-val" id="val-waist">1.00</span></div>
+          <input type="range" id="sl-waist" min="0.78" max="1.28" step="0.02" value="1">
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>Бёдра</span><span class="slider-val" id="val-hips">1.00</span></div>
+          <input type="range" id="sl-hips" min="0.82" max="1.28" step="0.02" value="1">
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>Мышечность / полнота</span><span class="slider-val" id="val-muscle">1.00</span></div>
+          <input type="range" id="sl-muscle" min="0.82" max="1.24" step="0.02" value="1">
+        </div>
+        <div class="slider-row" style="margin-bottom:0;">
+          <div class="slider-head"><span>Длина ног</span><span class="slider-val" id="val-legs">0.48</span></div>
+          <input type="range" id="sl-legs" min="0.45" max="0.52" step="0.005" value="0.48">
+        </div>
+      </div>
+
+      <div class="card">
+        <span class="label">Кожа</span>
+        <div class="swatch-row" id="av-skin" style="margin-bottom:14px;"></div>
+
+        <span class="label">Причёска (3D)</span>
+        <div class="chips" id="av-hair" style="margin-bottom:14px;"></div>
+
+        <span class="label">Цвет волос</span>
+        <div class="swatch-row" id="av-hair-color" style="margin-bottom:14px;"></div>
+
+        <span class="label">Лицо и борода</span>
+        <div class="chips" id="av-face" style="margin-bottom:8px;"></div>
+        <div class="chips" id="av-beard"></div>
+      </div>
+
+      <div class="card">
+        <span class="label">Студийный свет</span>
+        <div class="chips" id="av-lighting" style="margin-bottom:14px;"></div>
+
+        <span class="label">Тема интерфейса</span>
+        <div class="chips" style="margin-bottom:14px;">
+          <button class="chip" id="btn-theme-light">Светлая</button>
+          <button class="chip" id="btn-theme-dark">Тёмная</button>
+        </div>
+
+        <span class="label">Приложение и данные</span>
+        <div class="chips" style="margin-bottom:10px;">
+          <button class="btn btn-sm btn-brand" id="btn-install-pwa" style="display:none;">Установить приложение</button>
+          <button class="btn btn-sm" id="btn-ios-hint">Как на iPhone</button>
+          <button class="btn btn-sm" id="btn-export-json">Экспорт JSON</button>
+          <button class="btn btn-sm" id="btn-import-json">Импорт JSON</button>
+          <button class="btn btn-sm" id="btn-reset-capsule" style="color:var(--danger);">Сброс капсулы</button>
+        </div>
+        <div class="subtitle" id="storage-info">Память localStorage: —</div>
+        <input type="file" id="import-json-input" accept=".json,application/json,text/plain" style="display:none;">
+      </div>
+    </section>
+  </div>
+
+  <!-- Floating + button for Wardrobe -->
+  <button class="fab" id="fab-add" aria-label="Добавить вещь">+</button>
+
+  <!-- Bottom Navigation -->
+  <nav class="bottom-nav" aria-label="Навигация">
+    <button class="nav-btn active" data-tab="look">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.4L18.5 9l-3.7 3.1 1.1 4.7-3.9-2.4-3.9 2.4 1.1-4.7L5.5 9l4.7-1.6L12 3z"/></svg>
+      <span>Образ</span>
+    </button>
+    <button class="nav-btn" data-tab="wardrobe">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4a2.4 2.4 0 0 0-1.4 4.4L3.5 14a2 2 0 0 0 1.2 3.6h14.6a2 2 0 0 0 1.2-3.6l-7.1-5.6A2.4 2.4 0 0 0 12 4z"/></svg>
+      <span>Гардероб</span>
+    </button>
+    <button class="nav-btn" data-tab="combo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      <span>Комбо</span>
+    </button>
+    <button class="nav-btn" data-tab="favorites">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7-4.4-9-9a5.2 5.2 0 0 1 9-4.4A5.2 5.2 0 0 1 21 11c-2 4.6-9 9-9 9z"/></svg>
+      <span>Избранное</span>
+    </button>
+    <button class="nav-btn" data-tab="avatar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
+      <span>Аватар</span>
+    </button>
+  </nav>
+</div>
+
+<!-- Bottom Sheet: Add / Edit Clothing Item (2D) -->
+<div class="sheet-backdrop" id="item-sheet">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <h2 style="margin:0;font-size:18px;font-weight:800;" id="sheet-title">Новая вещь</h2>
+      <button class="cam-icon-btn" id="btn-close-sheet">✕</button>
+    </div>
+
+    <!-- Live 2D SVG Preview -->
+    <div style="display:flex;gap:12px;align-items:center;padding:10px;background:var(--surface-2);border-radius:16px;margin-bottom:12px;">
+      <div id="live-2d-preview" style="width:86px;height:86px;background:var(--surface);border-radius:14px;display:grid;place-items:center;flex-shrink:0;overflow:hidden;"></div>
+      <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <label class="btn btn-sm" style="cursor:pointer;">
+            📷 Фото
+            <input type="file" id="f-photo" accept="image/*" style="display:none;">
+          </label>
+          <button class="btn btn-sm" id="btn-pick-photo-color" style="display:none;">🎨 Цвет с фото</button>
+          <button class="btn btn-sm" id="btn-clear-photo" style="display:none;color:var(--danger);">Убрать</button>
+        </div>
+        <div class="subtitle">Фото сжимается до 320px для быстрой работы.</div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:12px;">
+      <div>
+        <label class="label">Название</label>
+        <input type="text" class="input" id="f-name" placeholder="Например: Оливковый овершерт">
+      </div>
+
+      <div class="two-col">
+        <div>
+          <label class="label">Категория</label>
+          <select id="f-cat"></select>
+        </div>
+        <div>
+          <label class="label">Крой</label>
+          <select id="f-fit">
+            <option value="slim">Slim (по фигуре)</option>
+            <option value="regular">Regular (классика)</option>
+            <option value="loose">Loose (свободный)</option>
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <label class="label">Подтип</label>
+        <div class="subtype-grid" id="f-subtypes"></div>
+      </div>
+
+      <div class="two-col">
+        <div>
+          <label class="label">Основной цвет</label>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <input type="color" id="f-color" value="#1C283B" style="width:44px;height:38px;border:0;border-radius:10px;padding:0;background:none;cursor:pointer;">
+            <input type="text" class="input" id="f-color-hex" value="#1C283B" style="min-height:38px;">
+          </div>
+        </div>
+        <div>
+          <label class="label">Акцентный цвет</label>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <input type="color" id="f-color2" value="#E8E5DF" style="width:44px;height:38px;border:0;border-radius:10px;padding:0;background:none;cursor:pointer;">
+            <input type="text" class="input" id="f-color2-hex" value="#E8E5DF" style="min-height:38px;">
+          </div>
+        </div>
+      </div>
+
+      <div class="swatch-row" id="f-quick-colors"></div>
+
+      <div>
+        <label class="label">Паттерн / фактура</label>
+        <div class="chips" id="f-patterns"></div>
+      </div>
+
+      <div>
+        <label class="label">Сезоны</label>
+        <div class="chips" id="f-seasons"></div>
+      </div>
+
+      <div class="two-col">
+        <div>
+          <label class="label">Статус</label>
+          <select id="f-status">
+            <option value="clean">Чистое</option>
+            <option value="laundry">В стирке</option>
+          </select>
+        </div>
+        <div>
+          <label class="label">Бренд / заметка</label>
+          <input type="text" class="input" id="f-note" placeholder="Uniqlo, Zara...">
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px;">
+        <button class="btn" id="btn-try-3d">Примерить в 3D</button>
+        <button class="btn btn-primary" id="btn-save-item">Сохранить</button>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:space-between;" id="f-edit-actions">
+        <button class="btn btn-sm" id="btn-dup-item">Дублировать</button>
+        <button class="btn btn-sm" id="btn-del-item" style="color:var(--danger);border-color:var(--danger-soft);">Удалить вещь</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Save Favorite Sheet -->
+<div class="sheet-backdrop" id="fav-sheet">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <h2 style="margin:0 0 12px;font-size:18px;">Сохранить образ</h2>
+    <input type="text" class="input" id="fav-name-input" placeholder="Например: Ужин в пятницу" style="margin-bottom:12px;">
+    <button class="btn btn-primary" style="width:100%;" id="btn-fav-save">Сохранить в избранное</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  // Fallback for older Android WebViews without structuredClone
+  if (typeof window.structuredClone !== 'function') {
+    window.structuredClone = val => JSON.parse(JSON.stringify(val));
+  }
+
+  // Native Capacitor bridge helpers (no bundler required)
+  const isNativeApp = () => !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+  const getCapPlugin = name => (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins[name]) || null;
+
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const res = String(reader.result || '');
+        const comma = res.indexOf(',');
+        resolve(comma >= 0 ? res.slice(comma + 1) : res);
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function saveOrShareFile({ filename, blob = null, text = null, title = 'LookLab 3D' }) {
+    const fsPlugin = getCapPlugin('Filesystem');
+    const sharePlugin = getCapPlugin('Share');
+
+    if (isNativeApp() && fsPlugin && sharePlugin) {
+      try {
+        let writeOpts;
+        if (text !== null) {
+          writeOpts = { path: filename, data: text, directory: 'CACHE', encoding: 'utf8' };
+        } else if (blob) {
+          const base64Data = await blobToBase64(blob);
+          writeOpts = { path: filename, data: base64Data, directory: 'CACHE' };
+        } else {
+          return false;
+        }
+        const saved = await fsPlugin.writeFile(writeOpts);
+        await sharePlugin.share({
+          title,
+          url: saved.uri,
+          dialogTitle: title
+        });
+        return true;
+      } catch (err) {
+        const msg = String(err && err.message ? err.message : err);
+        if (/cancel/i.test(msg)) return false;
+        console.warn('Capacitor save/share failed:', err);
+        toast('Не удалось открыть меню сохранения');
+        return false;
+      }
+    }
+
+    // Standard browser fallback
+    const fileBlob = blob || new Blob([text || ''], { type: 'application/json' });
+    if (blob && navigator.canShare) {
+      try {
+        const file = new File([fileBlob], filename, { type: fileBlob.type || 'application/octet-stream' });
+        if (navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title });
+          return true;
+        }
+      } catch {}
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(fileBlob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    return true;
+  }
+
+  async function syncSystemBars(theme) {
+    if (!isNativeApp()) return;
+    const bars = getCapPlugin('SystemBars');
+    if (bars && typeof bars.setStyle === 'function') {
+      try {
+        await bars.setStyle({ style: theme === 'dark' ? 'DARK' : 'LIGHT' });
+      } catch {}
+    }
+  }
+
+  // =========================================================================
+  // 1. CONSTANTS, DICTIONARIES & STARTER CAPSULE (~23 ITEMS)
+  // =========================================================================
+  const STORAGE_KEY = 'looklab_3d_state_v1';
+
+  const CAT_LABELS = {
+    top: 'Верх',
+    outer: 'Слой',
+    bottom: 'Низ',
+    shoes: 'Обувь',
+    acc: 'Аксессуар'
+  };
+
+  const SUBTYPES = {
+    top: [
+      ['tank', 'Майка'],
+      ['tshirt', 'Футболка'],
+      ['turtleneck', 'Водолазка'],
+      ['longsleeve', 'Лонгслив'],
+      ['shirt', 'Рубашка'],
+      ['sweater', 'Свитер'],
+      ['hoodie', 'Худи']
+    ],
+    outer: [
+      ['hawaiian', 'Гавайская'],
+      ['overshirt', 'Овершерт'],
+      ['bomber', 'Бомбер'],
+      ['blazer', 'Блейзер'],
+      ['denim_jacket', 'Джинсовка'],
+      ['cardigan', 'Кардиган'],
+      ['coat', 'Пальто'],
+      ['puffer', 'Пуховик']
+    ],
+    bottom: [
+      ['jeans', 'Прямые джинсы'],
+      ['wide_jeans', 'Широкие'],
+      ['chinos', 'Чиносы'],
+      ['cargo', 'Карго'],
+      ['joggers', 'Джоггеры'],
+      ['shorts', 'Шорты'],
+      ['skirt', 'Юбка']
+    ],
+    shoes: [
+      ['sneakers', 'Кеды'],
+      ['high_sneakers', 'Высокие кеды'],
+      ['chelsea', 'Челси'],
+      ['loafers', 'Лоферы'],
+      ['derby', 'Дерби'],
+      ['sandals', 'Сандалии']
+    ],
+    acc: [
+      ['belt', 'Ремень'],
+      ['watch', 'Часы'],
+      ['glasses', 'Очки'],
+      ['cap', 'Кепка'],
+      ['beanie', 'Бини'],
+      ['scarf', 'Шарф'],
+      ['bag', 'Сумка']
+    ]
+  };
+
+  const PATTERNS = [
+    ['solid', 'Ткань'],
+    ['ribbed', 'Рубчик'],
+    ['denim', 'Деним'],
+    ['stripe', 'Полоска'],
+    ['plaid', 'Клетка'],
+    ['floral', 'Тропики'],
+    ['melange', 'Меланж'],
+    ['leather', 'Кожа']
+  ];
+
+  const SEASONS = ['Лето', 'Демисезон', 'Зима'];
+  const QUICK_COLORS = ['#18191D', '#F4F4F2', '#E2DDD3', '#C9B596', '#8C7A65', '#5C616B', '#1F2E4A', '#4A6FA5', '#4E5D46', '#B85D43', '#7A2F38', '#C8A878'];
+  const SKIN_TONES = ['#F5DCC8', '#ECC2A2', '#DBAA85', '#C28A62', '#996644', '#6E452B'];
+  const HAIR_COLORS = ['#191615', '#3A2A20', '#6B4C35', '#B08556', '#8C3F2B', '#9D9FA4'];
+
+  const BODY_PRESETS = {
+    classic:  { label: 'Классика',    height: 178, heads: 7.6, shoulders: 1.00, waist: 1.00, hips: 1.00, muscle: 1.00, legs: 0.48 },
+    athletic: { label: 'Атлетичное',  height: 183, heads: 7.8, shoulders: 1.14, waist: 0.94, hips: 0.96, muscle: 1.15, legs: 0.49 },
+    slim:     { label: 'Стройное',    height: 176, heads: 7.7, shoulders: 0.92, waist: 0.88, hips: 0.92, muscle: 0.86, legs: 0.495 },
+    feminine: { label: 'Женственное', height: 168, heads: 7.4, shoulders: 0.87, waist: 0.80, hips: 1.14, muscle: 0.92, legs: 0.49 },
+    curvy:    { label: 'Плотное',     height: 174, heads: 7.3, shoulders: 1.04, waist: 1.18, hips: 1.18, muscle: 1.18, legs: 0.47 }
+  };
+
+  const STARTER_ITEMS = [
+    // Top
+    { id: 't1', name: 'Тёмно-синяя водолазка', cat: 'top', sub: 'turtleneck', fit: 'slim', color: '#1C283B', color2: '#2A3A54', pattern: 'ribbed', seasons: ['Демисезон', 'Зима'], status: 'clean', note: 'База' },
+    { id: 't2', name: 'Белая майка в рубчик', cat: 'top', sub: 'tank', fit: 'slim', color: '#F5F4F0', color2: '#E0DED7', pattern: 'ribbed', seasons: ['Лето', 'Демисезон'], status: 'clean', note: '' },
+    { id: 't3', name: 'Белая футболка', cat: 'top', sub: 'tshirt', fit: 'regular', color: '#F7F7F5', color2: '#E4E4E0', pattern: 'solid', seasons: ['Лето', 'Демисезон'], status: 'clean', note: 'Heavy cotton' },
+    { id: 't4', name: 'Чёрная футболка', cat: 'top', sub: 'tshirt', fit: 'regular', color: '#1B1C20', color2: '#2F3138', pattern: 'solid', seasons: ['Лето', 'Демисезон'], status: 'clean', note: '' },
+    { id: 't5', name: 'Голубая оксфорд-рубашка', cat: 'top', sub: 'shirt', fit: 'regular', color: '#B4CAE0', color2: '#8FAAC4', pattern: 'solid', seasons: ['Лето', 'Демисезон'], status: 'clean', note: 'Oxford' },
+    { id: 't6', name: 'Чёрное худи', cat: 'top', sub: 'hoodie', fit: 'loose', color: '#1F2126', color2: '#3B3F48', pattern: 'melange', seasons: ['Демисезон', 'Зима'], status: 'clean', note: 'Fleece' },
+    // Outer
+    { id: 'o1', name: 'Гавайская рубашка', cat: 'outer', sub: 'hawaiian', fit: 'loose', color: '#F0EAD8', color2: '#2D6B4F', pattern: 'floral', seasons: ['Лето'], status: 'clean', note: 'Тропики' },
+    { id: 'o2', name: 'Оливковый овершерт', cat: 'outer', sub: 'overshirt', fit: 'regular', color: '#53604A', color2: '#3A4434', pattern: 'solid', seasons: ['Демисезон'], status: 'clean', note: 'Twill' },
+    { id: 'o3', name: 'Тёмно-синий бомбер', cat: 'outer', sub: 'bomber', fit: 'regular', color: '#1E2A3F', color2: '#131A26', pattern: 'solid', seasons: ['Демисезон'], status: 'clean', note: '' },
+    { id: 'o4', name: 'Бежевое пальто', cat: 'outer', sub: 'coat', fit: 'regular', color: '#CBB89C', color2: '#8F7A5E', pattern: 'melange', seasons: ['Демисезон', 'Зима'], status: 'clean', note: 'Шерсть' },
+    { id: 'o5', name: 'Серый блейзер', cat: 'outer', sub: 'blazer', fit: 'slim', color: '#5B5F68', color2: '#2F3238', pattern: 'melange', seasons: ['Демисезон', 'Зима'], status: 'clean', note: 'Smart Casual' },
+    // Bottom
+    { id: 'b1', name: 'Прямые синие джинсы', cat: 'bottom', sub: 'jeans', fit: 'regular', color: '#3E5E84', color2: '#2B425E', pattern: 'denim', seasons: ['Лето', 'Демисезон', 'Зима'], status: 'clean', note: 'Denim' },
+    { id: 'b2', name: 'Широкие чёрные джинсы', cat: 'bottom', sub: 'wide_jeans', fit: 'loose', color: '#1D1F24', color2: '#343740', pattern: 'denim', seasons: ['Демисезон', 'Зима'], status: 'clean', note: '' },
+    { id: 'b3', name: 'Бежевые чиносы', cat: 'bottom', sub: 'chinos', fit: 'regular', color: '#CEB99D', color2: '#9E8B71', pattern: 'solid', seasons: ['Лето', 'Демисезон'], status: 'clean', note: '' },
+    { id: 'b4', name: 'Оливковые карго', cat: 'bottom', sub: 'cargo', fit: 'loose', color: '#505A47', color2: '#3A4233', pattern: 'solid', seasons: ['Демисезон'], status: 'clean', note: '' },
+    { id: 'b5', name: 'Серые шорты', cat: 'bottom', sub: 'shorts', fit: 'regular', color: '#6D717A', color2: '#4A4E55', pattern: 'solid', seasons: ['Лето'], status: 'clean', note: '' },
+    // Shoes
+    { id: 's1', name: 'Белые кеды', cat: 'shoes', sub: 'sneakers', fit: 'regular', color: '#F5F5F2', color2: '#D8D6D0', pattern: 'leather', seasons: ['Лето', 'Демисезон'], status: 'clean', note: '' },
+    { id: 's2', name: 'Чёрные ботинки челси', cat: 'shoes', sub: 'chelsea', fit: 'regular', color: '#1C1D20', color2: '#323438', pattern: 'leather', seasons: ['Демисезон', 'Зима'], status: 'clean', note: '' },
+    { id: 's3', name: 'Коричневые лоферы', cat: 'shoes', sub: 'loafers', fit: 'regular', color: '#6E4930', color2: '#2B1F16', pattern: 'leather', seasons: ['Лето', 'Демисезон'], status: 'clean', note: '' },
+    // Accessories
+    { id: 'a1', name: 'Чёрный ремень', cat: 'acc', sub: 'belt', fit: 'regular', color: '#1D1D1F', color2: '#C8B078', pattern: 'leather', seasons: ['Лето', 'Демисезон', 'Зима'], status: 'clean', note: '' },
+    { id: 'a2', name: 'Серебристые часы', cat: 'acc', sub: 'watch', fit: 'regular', color: '#C2C6CC', color2: '#1E222B', pattern: 'solid', seasons: ['Лето', 'Демисезон', 'Зима'], status: 'clean', note: '' },
+    { id: 'a3', name: 'Тёмные очки', cat: 'acc', sub: 'glasses', fit: 'regular', color: '#18191C', color2: '#484C54', pattern: 'solid', seasons: ['Лето', 'Демисезон'], status: 'clean', note: '' },
+    { id: 'a4', name: 'Чёрная шапка-бини', cat: 'acc', sub: 'beanie', fit: 'regular', color: '#222429', color2: '#3C3F47', pattern: 'ribbed', seasons: ['Зима'], status: 'clean', note: '' }
+  ];
+
+  const DEFAULT_STATE = {
+    theme: 'light',
+    items: STARTER_ITEMS,
+    favorites: [],
+    avatar: {
+      preset: 'classic',
+      height: 178,
+      heads: 7.6,
+      shoulders: 1.0,
+      waist: 1.0,
+      hips: 1.0,
+      muscle: 1.0,
+      legs: 0.48,
+      skin: '#ECC2A2',
+      hair: 'curtains',
+      hairColor: '#191615',
+      faceMode: 'minimal', // minimal | detailed
+      beard: 'none',       // none | stubble | beard
+      lighting: 'studio'   // studio | daylight | warm | night
+    },
+    outfit: {
+      top: 't2',
+      outer: 'o1',
+      bottom: 'b3',
+      shoes: 's1',
+      accs: ['a2', 'a3'],
+      tucked: false
+    },
+    locks: {
+      top: false,
+      outer: false,
+      bottom: false,
+      shoes: false
+    },
+    randMode: 'harmony', // harmony | free | season
+    seasonFilter: 'Все'
+  };
+
+  // =========================================================================
+  // 2. STATE & PERSISTENCE
+  // =========================================================================
+  let state = loadState();
+  let history = [structuredClone(state.outfit)];
+  let histIdx = 0;
+  let activeTab = 'look';
+  let activeWardrobeCat = 'all';
+  let comboFilter = 'all';
+  let comboPage = 0;
+  const COMBO_PAGE_SIZE = 12;
+  let editingId = null;
+  let tempPhoto = null;
+  let deferredInstallPrompt = null;
+  let svgUid = 0;
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return structuredClone(DEFAULT_STATE);
+      const p = JSON.parse(raw);
+      return {
+        ...structuredClone(DEFAULT_STATE),
+        ...p,
+        avatar: { ...DEFAULT_STATE.avatar, ...(p.avatar || {}) },
+        outfit: { ...DEFAULT_STATE.outfit, ...(p.outfit || {}) },
+        locks: { ...DEFAULT_STATE.locks, ...(p.locks || {}) }
+      };
+    } catch {
+      return structuredClone(DEFAULT_STATE);
+    }
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      updateStorageInfo();
+    } catch {
+      toast('Память заполнена — удалите старые фото');
+    }
+  }
+
+  function getItem(id) {
+    return id ? (state.items.find(i => i.id === id) || null) : null;
+  }
+
+  function vibrate(ms = 10) {
+    try { navigator.vibrate?.(ms); } catch {}
+  }
+
+  function toast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+
+  // Dynamic PWA Manifest with generated PNG icon (skipped inside native APK)
+  (function initPWA() {
+    if (isNativeApp()) {
+      const iosBtn = document.getElementById('btn-ios-hint');
+      const pwaBtn = document.getElementById('btn-install-pwa');
+      if (iosBtn) iosBtn.style.display = 'none';
+      if (pwaBtn) pwaBtn.style.display = 'none';
+      return;
+    }
+    try {
+      const c = document.createElement('canvas');
+      c.width = c.height = 192;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#18191D';
+      ctx.beginPath();
+      ctx.roundRect(0, 0, 192, 192, 42);
+      ctx.fill();
+      ctx.fillStyle = '#F5F5F7';
+      ctx.font = 'bold 74px -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('LL', 96, 98);
+      const pngUrl = c.toDataURL('image/png');
+      const manifest = {
+        name: 'LookLab 3D — Гардероб',
+        short_name: 'LookLab 3D',
+        display: 'standalone',
+        orientation: 'portrait',
+        start_url: '.',
+        background_color: '#F5F5F7',
+        theme_color: '#F5F5F7',
+        icons: [{ src: pngUrl, sizes: '192x192', type: 'image/png' }]
+      };
+      const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+      const link = document.createElement('link');
+      link.rel = 'manifest';
+      link.href = URL.createObjectURL(blob);
+      document.head.appendChild(link);
+    } catch {}
+    window.addEventListener('beforeinstallprompt', e => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      document.getElementById('btn-install-pwa').style.display = 'inline-flex';
+    });
+  })();
+
+  function initAndroidBackButton() {
+    if (!isNativeApp()) return;
+    const appPlugin = getCapPlugin('App');
+    if (!appPlugin || typeof appPlugin.addListener !== 'function') return;
+    try {
+      appPlugin.addListener('backButton', () => {
+        const itemSheet = document.getElementById('item-sheet');
+        if (itemSheet && itemSheet.classList.contains('open')) {
+          itemSheet.classList.remove('open');
+          return;
+        }
+        const favSheet = document.getElementById('fav-sheet');
+        if (favSheet && favSheet.classList.contains('open')) {
+          favSheet.classList.remove('open');
+          return;
+        }
+        if (activeTab !== 'look') {
+          switchTab('look');
+          return;
+        }
+        if (typeof appPlugin.exitApp === 'function') appPlugin.exitApp();
+      });
+    } catch {}
+  }
+
+  // =========================================================================
+  // 3. COLOR HARMONY (HSL)
+  // =========================================================================
+  function hexToHsl(hex) {
+    hex = (hex || '#808080').replace('#', '');
+    if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
+    const r = parseInt(hex.slice(0, 2), 16) / 255;
+    const g = parseInt(hex.slice(2, 4), 16) / 255;
+    const b = parseInt(hex.slice(4, 6), 16) / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    let h = 0, s = 0, l = (max + min) / 2;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h *= 60;
+    }
+    return { h, s: s * 100, l: l * 100 };
+  }
+
+  function isNeutralColor(hsl) {
+    return hsl.s < 23 || hsl.l < 18 || hsl.l > 88 || (hsl.h >= 24 && hsl.h <= 46 && hsl.s < 40) || (hsl.h >= 65 && hsl.h <= 115 && hsl.s < 26);
+  }
+
+  function hueDiff(a, b) {
+    const d = Math.abs(a - b) % 360;
+    return d > 180 ? 360 - d : d;
+  }
+
+  function scoreHarmony(outfit) {
+    const items = [outfit.top, outfit.outer, outfit.bottom, outfit.shoes].map(id => typeof id === 'object' ? id : getItem(id)).filter(Boolean);
+    if (items.length < 2) return { score: 90, label: 'База' };
+    const chrom = items.map(i => hexToHsl(i.color)).filter(h => !isNeutralColor(h));
+    if (chrom.length <= 1) return { score: 94, label: 'Нейтральная база' };
+    let maxD = 0;
+    for (let i = 0; i < chrom.length; i++) {
+      for (let j = i + 1; j < chrom.length; j++) maxD = Math.max(maxD, hueDiff(chrom[i].h, chrom[j].h));
+    }
+    if (maxD <= 22) return { score: 96, label: 'Монохром' };
+    if (maxD <= 58) return { score: 92, label: 'Аналогичная' };
+    if (maxD >= 150) return { score: 89, label: 'Контраст' };
+    if (maxD >= 105 && maxD <= 145) return { score: 86, label: 'Триада' };
+    return { score: 72, label: 'Смело' };
+  }
+
+  function shadeHex(hex, pct) {
+    hex = (hex || '#808080').replace('#', '');
+    if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
+    let r = parseInt(hex.slice(0, 2), 16);
+    let g = parseInt(hex.slice(2, 4), 16);
+    let b = parseInt(hex.slice(4, 6), 16);
+    r = Math.max(0, Math.min(255, Math.round(r + (r * pct) / 100)));
+    g = Math.max(0, Math.min(255, Math.round(g + (g * pct) / 100)));
+    b = Math.max(0, Math.min(255, Math.round(b + (b * pct) / 100)));
+    return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+  }
+
+  // =========================================================================
+  // 4. THREE.JS 3D ENGINE + ANATOMICAL LOFT GENERATOR
+  // =========================================================================
+  let renderer, scene, camera, avatarGroup, clothesGroup, podiumMesh;
+  let lights = {};
+  let webglOk = false;
+  let animRaf = 0;
+
+  // Custom inertia camera controller state
+  const camState = {
+    theta: 0.25, phi: 1.48, radius: 3.15, targetY: 0.94,
+    tTheta: 0.25, tPhi: 1.48, tRadius: 3.15, tTargetY: 0.94,
+    autoRotate: false,
+    dragging: false, lastX: 0, lastY: 0, pinchDist: 0, lastTap: 0
+  };
+
+  const CAM_PRESETS = {
+    full:  { theta: 0.18, phi: 1.48, radius: 3.15, targetY: 0.94 },
+    top:   { theta: 0.16, phi: 1.45, radius: 1.45, targetY: 1.32 },
+    shoes: { theta: 0.42, phi: 1.56, radius: 1.15, targetY: 0.16 },
+    angle: { theta: 0.72, phi: 1.42, radius: 2.85, targetY: 0.96 },
+    back:  { theta: Math.PI, phi: 1.48, radius: 3.15, targetY: 0.94 }
+  };
+
+  /**
+   * Parametric lofted surface generator built on THREE.BufferGeometry.
+   * Each ring: { y, x=0, z=0, rx, rz, front=0, back=0, pinch=0, bulgeSide=0, mod=null }
+   */
+  function createLoftedGeometry(rings, radialSegs = 28, opts = {}) {
+    const phiStart = opts.phiStart ?? 0;
+    const phiLength = opts.phiLength ?? Math.PI * 2;
+    const closedPhi = phiLength >= Math.PI * 2 - 0.001;
+    const cols = closedPhi ? radialSegs : radialSegs;
+    const positions = [];
+    const uvs = [];
+    const indices = [];
+    const nRings = rings.length;
+
+    for (let r = 0; r < nRings; r++) {
+      const rg = rings[r];
+      const v = r / Math.max(1, nRings - 1);
+      for (let s = 0; s <= cols; s++) {
+        const u = s / cols;
+        const theta = phiStart + u * phiLength; // 0 = +X, PI/2 = +Z (front), PI = -X, 3PI/2 = -Z (back)
+        const ct = Math.cos(theta);
+        const st = Math.sin(theta);
+
+        let rx = rg.rx;
+        let rz = rg.rz;
+        // Front/back asymmetry (+Z front, -Z back)
+        if (st > 0 && rg.front) rz += rg.front * st;
+        if (st < 0 && rg.back) rz += rg.back * (-st);
+        // Subtle sternum / glute cleft or anatomical shaping
+        let mul = 1;
+        if (rg.mod) mul = rg.mod(theta);
+        if (rg.bulgeSide) mul += rg.bulgeSide * Math.pow(Math.abs(ct), 2);
+        if (rg.cleft && st < -0.1) mul -= rg.cleft * Math.pow(Math.abs(st), 3) * (1 - Math.min(1, Math.abs(ct) * 2.2));
+
+        const x = (rg.x || 0) + ct * rx * mul;
+        const z = (rg.z || 0) + st * rz * mul;
+        const y = rg.y + (rg.yTilt ? st * rg.yTilt : 0);
+
+        positions.push(x, y, z);
+        uvs.push(u * (opts.uvScaleX || 1), v * (opts.uvScaleY || 1));
+      }
+    }
+
+    const stride = cols + 1;
+    for (let r = 0; r < nRings - 1; r++) {
+      for (let s = 0; s < cols; s++) {
+        const a = r * stride + s;
+        const b = a + 1;
+        const c = (r + 1) * stride + s;
+        const d = c + 1;
+        indices.push(a, c, b);
+        indices.push(b, c, d);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  // Procedural PBR CanvasTexture generator
+  function createFabricTexture(pattern, c1, c2) {
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = c1 || '#808080';
+    ctx.fillRect(0, 0, 128, 128);
+    const dark = shadeHex(c1, -18);
+    const light = shadeHex(c1, 16);
+
+    if (pattern === 'ribbed') {
+      for (let x = 0; x < 128; x += 6) {
+        ctx.fillStyle = dark; ctx.globalAlpha = 0.25; ctx.fillRect(x, 0, 2, 128);
+        ctx.fillStyle = light; ctx.globalAlpha = 0.14; ctx.fillRect(x + 2, 0, 1, 128);
+      }
+    } else if (pattern === 'denim') {
+      ctx.strokeStyle = light; ctx.globalAlpha = 0.16; ctx.lineWidth = 1.5;
+      for (let i = -128; i < 256; i += 6) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + 128, 128); ctx.stroke();
+      }
+    } else if (pattern === 'stripe') {
+      ctx.fillStyle = c2 || light; ctx.globalAlpha = 0.9;
+      for (let x = 0; x < 128; x += 18) ctx.fillRect(x, 0, 6, 128);
+    } else if (pattern === 'plaid') {
+      ctx.fillStyle = c2 || dark; ctx.globalAlpha = 0.45;
+      for (let i = 0; i < 128; i += 24) { ctx.fillRect(i, 0, 5, 128); ctx.fillRect(0, i, 128, 5); }
+    } else if (pattern === 'floral') {
+      ctx.globalAlpha = 0.88;
+      const leaves = [[22,30,18],[88,24,22],[52,78,24],[106,96,19],[18,105,15]];
+      leaves.forEach(([x,y,r]) => {
+        ctx.fillStyle = c2 || '#2D6B4F';
+        ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.46, 0.7, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#E09A52';
+        ctx.beginPath(); ctx.arc(x + 12, y - 6, 3.5, 0, Math.PI * 2); ctx.fill();
+      });
+    } else if (pattern === 'melange') {
+      for (let i = 0; i < 700; i++) {
+        ctx.fillStyle = i % 2 ? dark : light;
+        ctx.globalAlpha = 0.14;
+        ctx.fillRect(Math.random() * 128, Math.random() * 128, 2, 2);
+      }
+    } else if (pattern === 'leather') {
+      for (let i = 0; i < 500; i++) {
+        ctx.fillStyle = i % 2 ? dark : light;
+        ctx.globalAlpha = 0.08;
+        ctx.beginPath(); ctx.arc(Math.random() * 128, Math.random() * 128, 1.5, 0, Math.PI * 2); ctx.fill();
+      }
+    } else {
+      // subtle weave for solid
+      ctx.fillStyle = dark; ctx.globalAlpha = 0.05;
+      for (let y = 0; y < 128; y += 4) ctx.fillRect(0, y, 128, 1);
+    }
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 2);
+    return tex;
+  }
+
+  function makeFabricMat(item, side = THREE.FrontSide) {
+    const tex = createFabricTexture(item.pattern, item.color, item.color2);
+    const isLeather = item.pattern === 'leather';
+    return new THREE.MeshStandardMaterial({
+      map: tex,
+      roughness: isLeather ? 0.36 : 0.86,
+      metalness: isLeather ? 0.14 : 0.02,
+      side
+    });
+  }
+
+  function disposeGroup(grp) {
+    if (!grp) return;
+    while (grp.children.length) {
+      const obj = grp.children[0];
+      grp.remove(obj);
+      obj.traverse(node => {
+        if (node.geometry) node.geometry.dispose();
+        if (node.material) {
+          const mats = Array.isArray(node.material) ? node.material : [node.material];
+          mats.forEach(m => {
+            if (m.map) m.map.dispose();
+            m.dispose();
+          });
+        }
+      });
+    }
+  }
+
+  function init3D() {
+    const canvas = document.getElementById('gl-canvas');
+    if (!canvas || typeof THREE === 'undefined') {
+      webglOk = false;
+      document.getElementById('webgl-fallback').style.display = 'flex';
+      return;
+    }
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.outputEncoding = THREE.sRGBEncoding;
+
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(34, 1, 0.08, 40);
+
+      // Studio lighting rig
+      lights.hemi = new THREE.HemisphereLight(0xffffff, 0xc8c8d0, 0.78);
+      scene.add(lights.hemi);
+
+      lights.key = new THREE.DirectionalLight(0xfffaf2, 0.92);
+      lights.key.position.set(2.4, 3.8, 3.2);
+      lights.key.castShadow = true;
+      lights.key.shadow.mapSize.set(1024, 1024);
+      lights.key.shadow.camera.near = 0.5;
+      lights.key.shadow.camera.far = 10;
+      lights.key.shadow.camera.left = -1.4;
+      lights.key.shadow.camera.right = 1.4;
+      lights.key.shadow.camera.top = 2.4;
+      lights.key.shadow.camera.bottom = -0.5;
+      lights.key.shadow.bias = -0.0005;
+      scene.add(lights.key);
+
+      lights.rim = new THREE.DirectionalLight(0xdce8ff, 0.45);
+      lights.rim.position.set(-2.2, 2.4, -2.5);
+      scene.add(lights.rim);
+
+      // Podium at y = 0.00
+      const podGeo = new THREE.CylinderGeometry(0.68, 0.72, 0.04, 48);
+      const podMat = new THREE.MeshStandardMaterial({ color: 0xe8e9ed, roughness: 0.92, metalness: 0.02 });
+      podiumMesh = new THREE.Mesh(podGeo, podMat);
+      podiumMesh.position.y = -0.02;
+      podiumMesh.receiveShadow = true;
+      scene.add(podiumMesh);
+
+      avatarGroup = new THREE.Group();
+      clothesGroup = new THREE.Group();
+      scene.add(avatarGroup);
+      scene.add(clothesGroup);
+
+      webglOk = true;
+      applyLighting();
+      rebuildAvatarAndClothes();
+      bindCameraControls(canvas);
+      resize3D();
+      window.addEventListener('resize', resize3D);
+      animate3D();
+    } catch (err) {
+      console.error('Failed to initialize 3D scene:', err);
+      if (animRaf) cancelAnimationFrame(animRaf);
+      webglOk = false;
+      avatarGroup = null;
+      clothesGroup = null;
+      document.getElementById('webgl-fallback').style.display = 'flex';
+    }
+  }
+
+  function applyLighting() {
+    if (!webglOk || !lights.hemi || !lights.key || !lights.rim || !podiumMesh) return;
+    const mode = state.avatar.lighting || 'studio';
+    const host = document.getElementById('stage-host');
+    if (mode === 'studio') {
+      lights.hemi.intensity = 0.78;
+      lights.key.color.setHex(0xfffaf2); lights.key.intensity = 0.92;
+      lights.rim.color.setHex(0xdce8ff); lights.rim.intensity = 0.45;
+      podiumMesh.material.color.setHex(state.theme === 'dark' ? 0x262932 : 0xe9eaee);
+      host.style.background = state.theme === 'dark'
+        ? 'radial-gradient(circle at 50% 35%, #242730 0%, #111318 100%)'
+        : 'radial-gradient(circle at 50% 35%, #FFFFFF 0%, #EAECEF 100%)';
+    } else if (mode === 'daylight') {
+      lights.hemi.intensity = 0.95;
+      lights.key.color.setHex(0xffffff); lights.key.intensity = 1.05;
+      lights.rim.color.setHex(0xcce4ff); lights.rim.intensity = 0.5;
+      podiumMesh.material.color.setHex(0xdfe6ee);
+      host.style.background = 'radial-gradient(circle at 50% 25%, #F2F7FC 0%, #D8E2ED 100%)';
+    } else if (mode === 'warm') {
+      lights.hemi.intensity = 0.72;
+      lights.key.color.setHex(0xffd9a8); lights.key.intensity = 1.05;
+      lights.rim.color.setHex(0xffb580); lights.rim.intensity = 0.38;
+      podiumMesh.material.color.setHex(0xe5d8c8);
+      host.style.background = 'radial-gradient(circle at 50% 32%, #FBF3E8 0%, #E5D6C3 100%)';
+    } else {
+      lights.hemi.intensity = 0.42;
+      lights.key.color.setHex(0xdce5ff); lights.key.intensity = 0.78;
+      lights.rim.color.setHex(0xdf8160); lights.rim.intensity = 0.65;
+      podiumMesh.material.color.setHex(0x1f222a);
+      host.style.background = 'radial-gradient(circle at 50% 30%, #242838 0%, #0E1016 100%)';
+    }
+  }
+
+  function resize3D() {
+    if (!webglOk || !camera || !renderer) return;
+    const host = document.getElementById('stage-host');
+    const w = host.clientWidth || window.innerWidth;
+    const h = host.clientHeight || 360;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h, false);
+  }
+
+  function animate3D() {
+    animRaf = requestAnimationFrame(animate3D);
+    if (!webglOk || !renderer || !scene || !camera) return;
+    if (camState.autoRotate && !camState.dragging) camState.tTheta += 0.0055;
+    camState.theta += (camState.tTheta - camState.theta) * 0.14;
+    camState.phi += (camState.tPhi - camState.phi) * 0.14;
+    camState.radius += (camState.tRadius - camState.radius) * 0.14;
+    camState.targetY += (camState.tTargetY - camState.targetY) * 0.14;
+
+    const sp = Math.sin(camState.phi);
+    camera.position.set(
+      Math.sin(camState.theta) * sp * camState.radius,
+      camState.targetY + Math.cos(camState.phi) * camState.radius,
+      Math.cos(camState.theta) * sp * camState.radius
+    );
+    camera.lookAt(0, camState.targetY, 0);
+    renderer.render(scene, camera);
+  }
+
+  function bindCameraControls(canvas) {
+    canvas.addEventListener('pointerdown', e => {
+      canvas.setPointerCapture(e.pointerId);
+      camState.dragging = true;
+      camState.lastX = e.clientX;
+      camState.lastY = e.clientY;
+      const now = Date.now();
+      if (now - camState.lastTap < 280) {
+        setCamPreset('full');
+      }
+      camState.lastTap = now;
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (!camState.dragging) return;
+      const dx = e.clientX - camState.lastX;
+      const dy = e.clientY - camState.lastY;
+      camState.lastX = e.clientX;
+      camState.lastY = e.clientY;
+      camState.tTheta -= dx * 0.009;
+      camState.tPhi = Math.max(0.55, Math.min(1.68, camState.tPhi - dy * 0.007));
+    });
+    const end = () => { camState.dragging = false; };
+    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointercancel', end);
+
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      camState.tRadius = Math.max(0.95, Math.min(4.6, camState.tRadius + e.deltaY * 0.002));
+    }, { passive: false });
+
+    // Pinch zoom
+    canvas.addEventListener('touchstart', e => {
+      if (e.touches.length === 2) {
+        camState.dragging = false;
+        camState.pinchDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+      }
+    }, { passive: true });
+    canvas.addEventListener('touchmove', e => {
+      if (e.touches.length === 2 && camState.pinchDist > 0) {
+        const d = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        const delta = camState.pinchDist - d;
+        camState.pinchDist = d;
+        camState.tRadius = Math.max(0.95, Math.min(4.6, camState.tRadius + delta * 0.007));
+      }
+    }, { passive: true });
+  }
+
+  function setCamPreset(key) {
+    const p = CAM_PRESETS[key] || CAM_PRESETS.full;
+    camState.tTheta = p.theta;
+    camState.tPhi = p.phi;
+    camState.tRadius = p.radius;
+    camState.tTargetY = p.targetY;
+    document.querySelectorAll('.cam-btn').forEach(b => b.classList.toggle('active', b.dataset.cam === key));
+  }
+
+  // ---- Compute anatomical landmark coordinates from canon parameters ----
+  function getMetrics() {
+    const av = state.avatar;
+    const H = av.height / 100; // meters (default 1.78)
+    const sY = H / 1.78;
+    const headH = H / av.heads; // default 0.234m
+    const legRatio = av.legs;   // crotch y / H (~0.48)
+    const crotchY = H * legRatio;
+    const hipY = crotchY + 0.065 * sY;
+    const waistY = hipY + 0.19 * sY;
+    const chestY = waistY + 0.21 * sY;
+    const shoulderY = H - headH * 1.38;
+    const neckBaseY = shoulderY + 0.03 * sY;
+    const chinY = H - headH * 0.94;
+    const eyeY = H - headH * 0.51;
+
+    const shW = 0.195 * av.shoulders * (0.94 + 0.06 * av.muscle) * sY;
+    const chestRx = 0.160 * (0.85 + 0.15 * av.shoulders) * (0.92 + 0.08 * av.muscle) * sY;
+    const waistRx = 0.125 * av.waist * (0.90 + 0.10 * av.muscle) * sY;
+    const hipRx = 0.160 * av.hips * (0.92 + 0.08 * av.muscle) * sY;
+
+    return {
+      H, sY, headH, crotchY, hipY, waistY, chestY, shoulderY, neckBaseY, chinY, eyeY,
+      shW, chestRx, waistRx, hipRx,
+      ankleY: 0.072 * sY,
+      calfY: 0.34 * sY,
+      kneeY: 0.49 * sY,
+      thighY: 0.71 * sY,
+      pelvisTopY: crotchY + 0.165 * sY,
+      ribY: waistY + 0.10 * sY,
+      armpitY: shoulderY - 0.08 * sY,
+      footLen: 0.255 * sY
+    };
+  }
+
+  function updateAnatomySummary() {
+    const m = getMetrics();
+    const ratio = (m.shW / m.hipRx).toFixed(2);
+    const crotchPct = Math.round((m.crotchY / m.H) * 100);
+    document.getElementById('anatomy-summary').textContent =
+      `${state.avatar.heads.toFixed(1)} гол. • Пах ${crotchPct}% • Плечи/бёдра ${ratio}`;
+  }
+
+  // ---- Torso rings shared by body AND clothing layers (zero Z-fighting) ----
+  function buildTorsoRings(m, off = 0, loose = 0) {
+    const mu = state.avatar.muscle;
+    const isFem = state.avatar.preset === 'feminine';
+    const o = off;
+    return [
+      { y: m.crotchY + 0.015, z: -0.008, rx: m.hipRx * 0.90 + o + loose * 0.4, rz: 0.095 * mu + o + loose * 0.3, back: 0.025, front: 0.006 },
+      { y: m.hipY,            z: -0.010, rx: m.hipRx + o + loose * 0.5,         rz: 0.105 * mu + o + loose * 0.4, back: 0.044, front: 0.010, cleft: 0.03 },
+      { y: m.pelvisTopY,      z: -0.004, rx: m.hipRx * 0.94 + o + loose * 0.5,  rz: 0.102 * mu + o + loose * 0.4, back: 0.022, front: 0.012 },
+      { y: m.waistY,          z:  0.006, rx: m.waistRx + o + loose * 0.65,      rz: 0.092 * mu + o + loose * 0.5, back: 0.012, front: 0.010 },
+      { y: m.ribY,            z:  0.002, rx: m.waistRx * 1.12 + o + loose * 0.6, rz: 0.102 * mu + o + loose * 0.45, back: 0.016, front: 0.012 },
+      { y: m.chestY,          z: -0.004, rx: m.chestRx + o + loose * 0.5,       rz: 0.114 * mu + o + loose * 0.4, back: 0.024, front: isFem ? 0.048 : 0.022 },
+      { y: m.armpitY,         z: -0.006, rx: m.chestRx * 1.08 + o + loose * 0.4, rz: 0.108 * mu + o + loose * 0.3, back: 0.022, front: 0.012 },
+      { y: m.shoulderY,       z: -0.008, rx: m.shW + o + loose * 0.25,          rz: 0.082 * mu + o + loose * 0.2, back: 0.012, front: 0.004 },
+      { y: m.neckBaseY,       z: -0.006, rx: 0.068 * m.sY + o,                  rz: 0.060 * m.sY + o }
+    ];
+  }
+
+  function buildLegRings(side, m, off = 0, loose = 0) {
+    const cx = side * 0.092 * state.avatar.hips * m.sY;
+    const mu = state.avatar.muscle;
+    const o = off;
+    return [
+      { y: m.ankleY * 0.45, x: cx,        z: -0.010, rx: 0.036 * m.sY + o + loose * 0.5, rz: 0.044 * m.sY + o + loose * 0.5, back: 0.008 },
+      { y: m.ankleY,        x: cx,        z: -0.010, rx: 0.034 * m.sY + o + loose * 0.6, rz: 0.040 * m.sY + o + loose * 0.6, back: 0.006 },
+      { y: m.calfY,         x: cx * 1.02, z: -0.016, rx: 0.056 * mu * m.sY + o + loose,  rz: 0.058 * mu * m.sY + o + loose, back: 0.018 },
+      { y: m.kneeY,         x: cx * 0.98, z:  0.002, rx: 0.050 * mu * m.sY + o + loose,  rz: 0.052 * mu * m.sY + o + loose, front: 0.010 },
+      { y: m.thighY,        x: cx * 0.96, z: -0.004, rx: 0.078 * mu * m.sY + o + loose,  rz: 0.080 * mu * m.sY + o + loose, front: 0.014, back: 0.014 },
+      { y: m.crotchY + 0.02, x: cx * 0.85, z: -0.006, rx: 0.084 * mu * m.sY + o + loose * 0.6, rz: 0.090 * mu * m.sY + o + loose * 0.5 }
+    ];
+  }
+
+  function buildArmRings(side, m, off = 0, loose = 0, stopRatio = 1) {
+    const shX = side * (m.shW - 0.015);
+    const mu = state.avatar.muscle;
+    const o = off;
+    const full = [
+      { y: m.shoulderY - 0.01, x: shX,               z: -0.008, rx: 0.052 * mu * m.sY + o + loose, rz: 0.052 * mu * m.sY + o + loose },
+      { y: m.armpitY - 0.04,   x: shX + side * 0.022, z: -0.004, rx: 0.046 * mu * m.sY + o + loose, rz: 0.048 * mu * m.sY + o + loose },
+      { y: m.waistY + 0.02,    x: shX + side * 0.058, z:  0.004, rx: 0.039 * mu * m.sY + o + loose, rz: 0.040 * mu * m.sY + o + loose },
+      { y: m.hipY - 0.03,      x: shX + side * 0.090, z:  0.028, rx: 0.029 * mu * m.sY + o + loose * 0.6, rz: 0.027 * mu * m.sY + o + loose * 0.6 }
+    ];
+    if (stopRatio < 0.5) return [full[0], { ...full[1], y: full[0].y - 0.12, x: shX + side * 0.035 }];
+    if (stopRatio < 0.8) return [full[0], full[1], { ...full[2], y: full[2].y + 0.03 }];
+    return full;
+  }
+
+  function rebuildAvatarAndClothes() {
+    if (!webglOk || !avatarGroup || !clothesGroup) return;
+    disposeGroup(avatarGroup);
+    disposeGroup(clothesGroup);
+
+    const av = state.avatar;
+    const m = getMetrics();
+    updateAnatomySummary();
+
+    const skinMat = new THREE.MeshStandardMaterial({ color: av.skin, roughness: 0.62, metalness: 0.02 });
+    const hairMat = new THREE.MeshStandardMaterial({ color: av.hairColor, roughness: 0.85, metalness: 0.04 });
+
+    // 1. Torso
+    const torso = new THREE.Mesh(createLoftedGeometry(buildTorsoRings(m, 0), 32), skinMat);
+    torso.castShadow = torso.receiveShadow = true;
+    avatarGroup.add(torso);
+
+    // 2. Neck (slight forward tilt)
+    const neckRings = [
+      { y: m.shoulderY + 0.01, z: -0.008, rx: 0.055 * m.sY, rz: 0.054 * m.sY },
+      { y: m.neckBaseY + 0.03, z: -0.002, rx: 0.046 * m.sY, rz: 0.047 * m.sY },
+      { y: m.chinY + 0.01,     z:  0.004, rx: 0.045 * m.sY, rz: 0.048 * m.sY }
+    ];
+    const neck = new THREE.Mesh(createLoftedGeometry(neckRings, 22), skinMat);
+    neck.castShadow = true;
+    avatarGroup.add(neck);
+
+    // 3. Sculpted Head (egg-shaped skull with jaw taper)
+    const hH = m.headH;
+    const headRings = [
+      { y: m.chinY,                 z: 0.018, rx: 0.036 * m.sY, rz: 0.044 * m.sY, front: 0.012 },
+      { y: m.chinY + hH * 0.22,     z: 0.010, rx: 0.062 * m.sY, rz: 0.072 * m.sY, front: 0.014 },
+      { y: m.eyeY,                  z: 0.002, rx: 0.073 * m.sY, rz: 0.088 * m.sY, front: 0.012, back: 0.014 },
+      { y: m.eyeY + hH * 0.26,      z: 0.000, rx: 0.072 * m.sY, rz: 0.090 * m.sY, back: 0.012 },
+      { y: m.H - 0.015 * m.sY,      z: 0.000, rx: 0.044 * m.sY, rz: 0.056 * m.sY },
+      { y: m.H,                     z: 0.000, rx: 0.004,        rz: 0.004 }
+    ];
+    const head = new THREE.Mesh(createLoftedGeometry(headRings, 28), skinMat);
+    head.castShadow = true;
+    avatarGroup.add(head);
+
+    // Nose & ears
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.011 * m.sY, 0.032 * m.sY, 8), skinMat);
+    nose.position.set(0, m.eyeY - 0.022 * m.sY, 0.095 * m.sY);
+    nose.rotation.x = Math.PI * 0.42;
+    avatarGroup.add(nose);
+
+    [-1, 1].forEach(side => {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.016 * m.sY, 10, 10), skinMat);
+      ear.scale.set(0.45, 1.15, 0.72);
+      ear.position.set(side * 0.074 * m.sY, m.eyeY - 0.008 * m.sY, -0.004 * m.sY);
+      avatarGroup.add(ear);
+    });
+
+    // Optional detailed face features
+    if (av.faceMode === 'detailed') {
+      const eyeMat = new THREE.MeshStandardMaterial({ color: 0x22201e, roughness: 0.2 });
+      const lipMat = new THREE.MeshStandardMaterial({ color: 0xb07268, roughness: 0.7 });
+      [-1, 1].forEach(side => {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.007 * m.sY, 8, 8), eyeMat);
+        eye.position.set(side * 0.028 * m.sY, m.eyeY, 0.088 * m.sY);
+        avatarGroup.add(eye);
+        const brow = new THREE.Mesh(new THREE.BoxGeometry(0.024 * m.sY, 0.004 * m.sY, 0.006 * m.sY), hairMat);
+        brow.position.set(side * 0.028 * m.sY, m.eyeY + 0.018 * m.sY, 0.089 * m.sY);
+        avatarGroup.add(brow);
+      });
+      const lip = new THREE.Mesh(new THREE.BoxGeometry(0.032 * m.sY, 0.006 * m.sY, 0.008 * m.sY), lipMat);
+      lip.position.set(0, m.chinY + hH * 0.20, 0.084 * m.sY);
+      avatarGroup.add(lip);
+    }
+
+    // Beard / Stubble
+    if (av.beard !== 'none') {
+      const beardMat = new THREE.MeshStandardMaterial({
+        color: av.hairColor,
+        roughness: 0.9,
+        transparent: av.beard === 'stubble',
+        opacity: av.beard === 'stubble' ? 0.32 : 0.92
+      });
+      const bGeo = createLoftedGeometry([
+        { y: m.chinY - 0.004, z: 0.018, rx: 0.038 * m.sY, rz: 0.047 * m.sY, front: 0.014 },
+        { y: m.chinY + hH * 0.20, z: 0.010, rx: 0.065 * m.sY, rz: 0.075 * m.sY, front: 0.012 }
+      ], 20, { phiStart: 0.15, phiLength: Math.PI - 0.3 });
+      avatarGroup.add(new THREE.Mesh(bGeo, beardMat));
+    }
+
+    // 4. Legs, Feet, Arms & Sculpted Hands
+    [-1, 1].forEach(side => {
+      const leg = new THREE.Mesh(createLoftedGeometry(buildLegRings(side, m, 0), 22), skinMat);
+      leg.castShadow = leg.receiveShadow = true;
+      avatarGroup.add(leg);
+
+      // Bare foot (sole strictly at y = 0.00)
+      const cx = side * 0.092 * av.hips * m.sY;
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.082 * m.sY, 0.052 * m.sY, m.footLen * 0.92), skinMat);
+      foot.position.set(cx, 0.026 * m.sY, 0.055 * m.sY);
+      foot.castShadow = foot.receiveShadow = true;
+      avatarGroup.add(foot);
+
+      const arm = new THREE.Mesh(createLoftedGeometry(buildArmRings(side, m, 0), 18), skinMat);
+      arm.castShadow = arm.receiveShadow = true;
+      avatarGroup.add(arm);
+
+      // Hand
+      const shX = side * (m.shW - 0.015);
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.034 * m.sY, 12, 12), skinMat);
+      hand.scale.set(0.68, 2.0, 0.95);
+      hand.position.set(shX + side * 0.098, m.hipY - 0.10 * m.sY, 0.032 * m.sY);
+      hand.castShadow = true;
+      avatarGroup.add(hand);
+    });
+
+    // 5. Hairstyles (8 sculpted 3D variants)
+    const capGeo = createLoftedGeometry([
+      { y: m.eyeY + hH * 0.10, z: -0.004, rx: 0.078 * m.sY, rz: 0.095 * m.sY, back: 0.014 },
+      { y: m.eyeY + hH * 0.34, z: -0.006, rx: 0.076 * m.sY, rz: 0.094 * m.sY },
+      { y: m.H + 0.012 * m.sY, z: -0.004, rx: 0.045 * m.sY, rz: 0.058 * m.sY },
+      { y: m.H + 0.022 * m.sY, z: -0.004, rx: 0.005,        rz: 0.005 }
+    ], 24);
+    const hair = av.hair;
+    if (hair === 'curtains' || hair === 'crop' || hair === 'side' || hair === 'buzz') {
+      const hMesh = new THREE.Mesh(capGeo, hairMat);
+      if (hair === 'buzz') hMesh.scale.set(0.97, 0.97, 0.97);
+      hMesh.castShadow = true;
+      avatarGroup.add(hMesh);
+      if (hair === 'curtains') {
+        [-1, 1].forEach(s => {
+          const bang = new THREE.Mesh(new THREE.SphereGeometry(0.036 * m.sY, 12, 10), hairMat);
+          bang.scale.set(1.1, 1.45, 0.65);
+          bang.position.set(s * 0.038 * m.sY, m.eyeY + hH * 0.24, 0.074 * m.sY);
+          bang.rotation.z = s * -0.25;
+          avatarGroup.add(bang);
+        });
+      }
+    } else if (hair === 'curly') {
+      for (let i = 0; i < 12; i++) {
+        const ang = (i / 12) * Math.PI * 2;
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(0.036 * m.sY, 10, 10), hairMat);
+        puff.position.set(Math.cos(ang) * 0.064 * m.sY, m.eyeY + hH * (0.28 + (i % 2) * 0.14), Math.sin(ang) * 0.072 * m.sY - 0.008);
+        puff.castShadow = true;
+        avatarGroup.add(puff);
+      }
+    } else if (hair === 'bob' || hair === 'long') {
+      const hMesh = new THREE.Mesh(capGeo, hairMat);
+      avatarGroup.add(hMesh);
+      const len = hair === 'long' ? m.shoulderY + 0.02 : m.chinY - 0.01;
+      const backGeo = createLoftedGeometry([
+        { y: len,                z: -0.028, rx: 0.095 * m.sY, rz: 0.062 * m.sY },
+        { y: m.eyeY + hH * 0.14, z: -0.018, rx: 0.088 * m.sY, rz: 0.078 * m.sY }
+      ], 20, { phiStart: Math.PI, phiLength: Math.PI });
+      const backMesh = new THREE.Mesh(backGeo, hairMat);
+      backMesh.castShadow = true;
+      avatarGroup.add(backMesh);
+    } else if (hair === 'bun') {
+      avatarGroup.add(new THREE.Mesh(capGeo, hairMat));
+      const bun = new THREE.Mesh(new THREE.SphereGeometry(0.044 * m.sY, 14, 14), hairMat);
+      bun.position.set(0, m.H - 0.015 * m.sY, -0.098 * m.sY);
+      bun.castShadow = true;
+      avatarGroup.add(bun);
+    }
+
+    build3DClothes(m);
+  }
+
+  function build3DClothes(m) {
+    if (!webglOk || !clothesGroup) return;
+    disposeGroup(clothesGroup);
+
+    const o = state.outfit;
+    const top = getItem(o.top);
+    const outer = getItem(o.outer);
+    const bottom = getItem(o.bottom);
+    const shoes = getItem(o.shoes);
+    const accs = (o.accs || []).map(getItem).filter(Boolean);
+    const tucked = !!o.tucked;
+
+    const fitLoose = item => item.fit === 'loose' ? 0.024 : item.fit === 'slim' ? 0.002 : 0.010;
+
+    // 1. BOTTOM
+    if (bottom) {
+      const mat = makeFabricMat(bottom, THREE.DoubleSide);
+      const loose = fitLoose(bottom) + (bottom.sub === 'wide_jeans' || bottom.sub === 'cargo' ? 0.018 : 0);
+      const off = 0.012;
+
+      if (bottom.sub === 'skirt') {
+        const sk = new THREE.Mesh(createLoftedGeometry([
+          { y: m.kneeY + 0.04, z: -0.006, rx: m.hipRx * 1.28, rz: 0.165, back: 0.03 },
+          { y: m.hipY,         z: -0.010, rx: m.hipRx + off,  rz: 0.115, back: 0.04 },
+          { y: m.waistY + 0.01, z: 0.006, rx: m.waistRx + off, rz: 0.100 }
+        ], 30), mat);
+        sk.castShadow = sk.receiveShadow = true;
+        clothesGroup.add(sk);
+      } else {
+        // Pelvis / waistband
+        const pelv = new THREE.Mesh(createLoftedGeometry([
+          { y: m.crotchY + 0.01, z: -0.008, rx: m.hipRx * 0.92 + off + loose * 0.4, rz: 0.106 * state.avatar.muscle + off + loose * 0.3, back: 0.028 },
+          { y: m.hipY,           z: -0.010, rx: m.hipRx + off + loose * 0.4,        rz: 0.114 * state.avatar.muscle + off + loose * 0.35, back: 0.045 },
+          { y: m.waistY + 0.015, z:  0.006, rx: m.waistRx + off + loose * 0.3,      rz: 0.102 * state.avatar.muscle + off + loose * 0.3 }
+        ], 30), mat);
+        pelv.castShadow = pelv.receiveShadow = true;
+        clothesGroup.add(pelv);
+
+        [-1, 1].forEach(side => {
+          let rings = buildLegRings(side, m, off, loose);
+          if (bottom.sub === 'shorts') rings = rings.slice(3);
+          const leg = new THREE.Mesh(createLoftedGeometry(rings, 22), mat);
+          leg.castShadow = leg.receiveShadow = true;
+          clothesGroup.add(leg);
+
+          if (bottom.sub === 'cargo') {
+            const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.13, 0.088), mat);
+            pocket.position.set(side * (0.175 * m.sY + loose), m.thighY - 0.03, 0);
+            pocket.castShadow = true;
+            clothesGroup.add(pocket);
+          }
+        });
+      }
+    }
+
+    // 2. TOP (base layer)
+    if (top) {
+      const mat = makeFabricMat(top, THREE.DoubleSide);
+      const loose = fitLoose(top) + (top.sub === 'hoodie' || top.sub === 'sweater' ? 0.012 : 0);
+      const off = tucked ? 0.008 : 0.018;
+      let rings = buildTorsoRings(m, off, loose);
+      if (tucked) rings = rings.slice(3); // ends cleanly at waist
+      else rings = rings.slice(1);        // untucked below hip/waist
+
+      const torso = new THREE.Mesh(createLoftedGeometry(rings, 30), mat);
+      torso.castShadow = torso.receiveShadow = true;
+      clothesGroup.add(torso);
+
+      // Sleeves (none for tank)
+      if (top.sub !== 'tank') {
+        const stopRatio = ['tshirt'].includes(top.sub) ? 0.4 : 1.0;
+        [-1, 1].forEach(side => {
+          const sl = new THREE.Mesh(createLoftedGeometry(buildArmRings(side, m, off, loose * 0.6, stopRatio), 18), mat);
+          sl.castShadow = sl.receiveShadow = true;
+          clothesGroup.add(sl);
+        });
+      }
+
+      // Collar / Hood details
+      if (top.sub === 'turtleneck') {
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.056 * m.sY, 0.062 * m.sY, 0.075 * m.sY, 22), mat);
+        col.position.set(0, m.neckBaseY + 0.038 * m.sY, -0.002);
+        clothesGroup.add(col);
+      } else if (top.sub === 'hoodie') {
+        const hood = new THREE.Mesh(new THREE.SphereGeometry(0.092 * m.sY, 16, 12), mat);
+        hood.scale.set(1.15, 0.72, 0.95);
+        hood.position.set(0, m.neckBaseY + 0.025 * m.sY, -0.075 * m.sY);
+        hood.castShadow = true;
+        clothesGroup.add(hood);
+      } else if (top.sub === 'shirt') {
+        const placket = new THREE.Mesh(new THREE.BoxGeometry(0.022, (m.shoulderY - (tucked ? m.waistY : m.hipY)) * 0.92, 0.012), mat);
+        placket.position.set(0, (m.shoulderY + (tucked ? m.waistY : m.hipY)) * 0.5, m.chestRx * 0.72 + off);
+        clothesGroup.add(placket);
+      }
+    }
+
+    // 3. OUTER (OPEN in front: phiLength < 2*PI so base top is clearly visible!)
+    if (outer) {
+      const mat = makeFabricMat(outer, THREE.DoubleSide);
+      const loose = fitLoose(outer) + 0.022;
+      const off = 0.030;
+      const isCoat = outer.sub === 'coat';
+      const baseRings = buildTorsoRings(m, off, loose);
+      const rings = isCoat
+        ? [{ y: m.kneeY + 0.14, z: -0.008, rx: m.hipRx * 1.18 + off, rz: 0.15 + off, back: 0.03 }, ...baseRings]
+        : baseRings;
+
+      // Open gap facing +Z (front center = PI/2)
+      const openGap = outer.sub === 'hawaiian' ? 0.62 : 0.44;
+      const geo = createLoftedGeometry(rings, 30, {
+        phiStart: Math.PI / 2 + openGap,
+        phiLength: Math.PI * 2 - openGap * 2
+      });
+      const outMesh = new THREE.Mesh(geo, mat);
+      outMesh.castShadow = outMesh.receiveShadow = true;
+      clothesGroup.add(outMesh);
+
+      const stopRatio = outer.sub === 'hawaiian' ? 0.45 : 1.0;
+      [-1, 1].forEach(side => {
+        const sl = new THREE.Mesh(createLoftedGeometry(buildArmRings(side, m, off, loose * 0.55, stopRatio), 18), mat);
+        sl.castShadow = sl.receiveShadow = true;
+        clothesGroup.add(sl);
+      });
+    }
+
+    // 4. SHOES (sole strictly resting on podium y = 0.00)
+    if (shoes) {
+      const upperMat = makeFabricMat(shoes, THREE.FrontSide);
+      const soleMat = new THREE.MeshStandardMaterial({ color: shoes.color2 || '#E8E6E0', roughness: 0.65 });
+      const isHigh = shoes.sub === 'chelsea' || shoes.sub === 'high_sneakers';
+      const shoeH = isHigh ? 0.125 * m.sY : 0.072 * m.sY;
+      [-1, 1].forEach(side => {
+        const cx = side * 0.092 * state.avatar.hips * m.sY;
+        const sole = new THREE.Mesh(new THREE.BoxGeometry(0.094 * m.sY, 0.024 * m.sY, m.footLen * 1.04), soleMat);
+        sole.position.set(cx, 0.012 * m.sY, 0.056 * m.sY);
+        sole.castShadow = sole.receiveShadow = true;
+        clothesGroup.add(sole);
+
+        const upper = new THREE.Mesh(new THREE.BoxGeometry(0.088 * m.sY, shoeH, m.footLen * 0.96), upperMat);
+        upper.position.set(cx, 0.024 * m.sY + shoeH * 0.5, 0.048 * m.sY);
+        upper.castShadow = upper.receiveShadow = true;
+        clothesGroup.add(upper);
+      });
+    }
+
+    // 5. MULTIPLE ACCESSORIES
+    accs.forEach(acc => {
+      const mat = makeFabricMat(acc, THREE.DoubleSide);
+      const metal = new THREE.MeshStandardMaterial({ color: acc.color2 || '#C8B078', metalness: 0.85, roughness: 0.25 });
+      if (acc.sub === 'belt') {
+        const belt = new THREE.Mesh(new THREE.TorusGeometry(m.waistRx + 0.020, 0.015, 10, 32), mat);
+        belt.rotation.x = Math.PI / 2;
+        belt.scale.set(1, 0.80, 1);
+        belt.position.set(0, m.waistY + 0.015, 0.006);
+        clothesGroup.add(belt);
+        const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.036, 0.016), metal);
+        buckle.position.set(0, m.waistY + 0.015, m.waistRx * 0.82 + 0.025);
+        clothesGroup.add(buckle);
+      } else if (acc.sub === 'watch') {
+        const shX = -(m.shW - 0.015) - 0.088;
+        const strap = new THREE.Mesh(new THREE.TorusGeometry(0.030 * m.sY, 0.007, 8, 20), mat);
+        strap.position.set(shX, m.hipY - 0.01, 0.028 * m.sY);
+        strap.rotation.x = Math.PI / 2;
+        clothesGroup.add(strap);
+        const face = new THREE.Mesh(new THREE.CylinderGeometry(0.016 * m.sY, 0.016 * m.sY, 0.008, 16), metal);
+        face.position.set(shX - 0.026 * m.sY, m.hipY - 0.01, 0.028 * m.sY);
+        face.rotation.z = Math.PI / 2;
+        clothesGroup.add(face);
+      } else if (acc.sub === 'glasses') {
+        const glassMat = new THREE.MeshStandardMaterial({ color: acc.color, roughness: 0.12, metalness: 0.4, transparent: true, opacity: 0.88 });
+        [-1, 1].forEach(s => {
+          const lens = new THREE.Mesh(new THREE.BoxGeometry(0.046 * m.sY, 0.030 * m.sY, 0.010), glassMat);
+          lens.position.set(s * 0.032 * m.sY, m.eyeY, 0.098 * m.sY);
+          clothesGroup.add(lens);
+        });
+        const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.024 * m.sY, 0.006, 0.008), glassMat);
+        bridge.position.set(0, m.eyeY + 0.006 * m.sY, 0.098 * m.sY);
+        clothesGroup.add(bridge);
+      } else if (acc.sub === 'beanie') {
+        const bn = new THREE.Mesh(new THREE.SphereGeometry(0.086 * m.sY, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.62), mat);
+        bn.position.set(0, m.eyeY + m.headH * 0.18, -0.004);
+        bn.scale.set(1, 1.12, 1.16);
+        bn.castShadow = true;
+        clothesGroup.add(bn);
+      } else if (acc.sub === 'cap') {
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(0.084 * m.sY, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), mat);
+        dome.position.set(0, m.eyeY + m.headH * 0.19, -0.004);
+        clothesGroup.add(dome);
+        const visor = new THREE.Mesh(new THREE.BoxGeometry(0.145 * m.sY, 0.012, 0.105 * m.sY), mat);
+        visor.position.set(0, m.eyeY + m.headH * 0.19, 0.092 * m.sY);
+        visor.rotation.x = 0.15;
+        clothesGroup.add(visor);
+      } else if (acc.sub === 'scarf') {
+        const sc = new THREE.Mesh(new THREE.TorusGeometry(0.072 * m.sY, 0.024 * m.sY, 12, 24), mat);
+        sc.rotation.x = Math.PI / 2;
+        sc.position.set(0, m.neckBaseY + 0.018 * m.sY, 0);
+        clothesGroup.add(sc);
+      } else if (acc.sub === 'bag') {
+        const bag = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.08), mat);
+        bag.position.set(m.hipRx + 0.09, m.hipY - 0.14, 0.04);
+        bag.castShadow = true;
+        clothesGroup.add(bag);
+      }
+    });
+  }
+
+  // =========================================================================
+  // 5. 2D FLAT-LAY SVG ILLUSTRATIONS (STRICTLY ZERO WEBGL IN WARDROBE)
+  // =========================================================================
+  function renderItemSVG(item) {
+    if (!item) return `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="14" fill="none" stroke="currentColor" stroke-dasharray="4 4" opacity="0.25"/></svg>`;
+    const uid = 'p' + (++svgUid);
+    const c1 = item.color || '#888';
+    const c2 = item.color2 || shadeHex(c1, 22);
+    const dk = shadeHex(c1, -20);
+    let pat = '';
+    if (item.pattern === 'stripe') pat = `<pattern id="${uid}" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="${c1}"/><rect width="3.5" height="10" fill="${c2}"/></pattern>`;
+    else if (item.pattern === 'plaid') pat = `<pattern id="${uid}" width="12" height="12" patternUnits="userSpaceOnUse"><rect width="12" height="12" fill="${c1}"/><path d="M0 0h12M0 0v12" stroke="${c2}" stroke-width="2" opacity="0.6"/></pattern>`;
+    else if (item.pattern === 'ribbed') pat = `<pattern id="${uid}" width="5" height="10" patternUnits="userSpaceOnUse"><rect width="5" height="10" fill="${c1}"/><line x1="2" y1="0" x2="2" y2="10" stroke="${dk}" stroke-width="1" opacity="0.3"/></pattern>`;
+    else if (item.pattern === 'floral') pat = `<pattern id="${uid}" width="20" height="20" patternUnits="userSpaceOnUse"><rect width="20" height="20" fill="${c1}"/><path d="M3 16c3-7 8-9 13-11-1 6-5 9-13 11z" fill="${c2}"/><circle cx="15" cy="14" r="2" fill="#E09A52"/></pattern>`;
+    else if (item.pattern === 'denim') pat = `<pattern id="${uid}" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="${c1}"/><path d="M0 8L8 0" stroke="#fff" stroke-width="0.7" opacity="0.2"/></pattern>`;
+    const fill = pat ? `url(#${uid})` : c1;
+    const st = 'rgba(0,0,0,0.22)';
+    let path = '';
+    if (item.cat === 'top') {
+      if (item.sub === 'tank') path = `<path d="M22 10h6l4 14 4-14h6l2 18-2 26H20l-2-26z" fill="${fill}" stroke="${st}" stroke-width="1.3"/>`;
+      else if (item.sub === 'turtleneck') path = `<path d="M24 7h16v8l12 8-4 12-5-2v21H21V33l-5 2-4-12 12-8z" fill="${fill}" stroke="${st}" stroke-width="1.3"/>`;
+      else if (item.sub === 'shirt') path = `<path d="M22 12l10 6 10-6 10 9-4 12-5-2v23H21V31l-5 2-4-12z" fill="${fill}" stroke="${st}" stroke-width="1.3"/><line x1="32" y1="18" x2="32" y2="54" stroke="${st}"/>`;
+      else path = `<path d="M22 12q10 8 20 0l10 10-5 12-4-2v22H21V32l-4 2-5-12z" fill="${fill}" stroke="${st}" stroke-width="1.3"/>`;
+    } else if (item.cat === 'outer') {
+      path = `<path d="M20 10l12 6 12-6 10 11-5 17-5-3v20H35V24h-6v31H20V35l-5 3-5-17z" fill="${fill}" stroke="${st}" stroke-width="1.3"/>`;
+    } else if (item.cat === 'bottom') {
+      if (item.sub === 'shorts') path = `<path d="M18 14h28l2 30H35l-3-16-3 16H16z" fill="${fill}" stroke="${st}" stroke-width="1.3"/>`;
+      else if (item.sub === 'skirt') path = `<path d="M22 12h20l8 42H14z" fill="${fill}" stroke="${st}" stroke-width="1.3"/>`;
+      else path = `<path d="M20 10h24l3 44H34l-2-28-2 28H17z" fill="${fill}" stroke="${st}" stroke-width="1.3"/>`;
+    } else if (item.cat === 'shoes') {
+      path = `<path d="M11 40l9-12 10 6 20 4c3 1 4 6 0 8H11z" fill="${fill}" stroke="${st}" stroke-width="1.3"/><rect x="11" y="43" width="41" height="4" rx="2" fill="${c2}"/>`;
+    } else {
+      if (item.sub === 'glasses') path = `<rect x="11" y="24" width="17" height="12" rx="4" fill="${fill}" stroke="${st}" stroke-width="1.3"/><rect x="36" y="24" width="17" height="12" rx="4" fill="${fill}" stroke="${st}" stroke-width="1.3"/><line x1="28" y1="29" x2="36" y2="29" stroke="${st}" stroke-width="2"/>`;
+      else if (item.sub === 'belt') path = `<rect x="10" y="28" width="44" height="8" rx="3" fill="${fill}" stroke="${st}" stroke-width="1.2"/><rect x="27" y="25" width="10" height="14" rx="2" fill="none" stroke="${c2}" stroke-width="2.2"/>`;
+      else if (item.sub === 'watch') path = `<rect x="27" y="10" width="10" height="44" rx="4" fill="${fill}" stroke="${st}"/><circle cx="32" cy="32" r="10" fill="${c2}" stroke="${fill}" stroke-width="2.2"/>`;
+      else path = `<path d="M16 40c0-20 32-20 32 0z" fill="${fill}" stroke="${st}" stroke-width="1.3"/><rect x="14" y="37" width="36" height="8" rx="4" fill="${dk}"/>`;
+    }
+    return `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><defs>${pat}</defs>${path}</svg>`;
+  }
+
+  // =========================================================================
+  // 6. COMBINATORICS (BigInt + Mixed-Radix Lazy Generation)
+  // =========================================================================
+  function getCleanPool(cat) {
+    return state.items.filter(i => {
+      if (i.cat !== cat || i.status === 'laundry') return false;
+      if (state.seasonFilter !== 'Все' && !(i.seasons || []).includes(state.seasonFilter)) return false;
+      return true;
+    });
+  }
+
+  function getComboPools() {
+    let tops = getCleanPool('top');
+    let outers = getCleanPool('outer');
+    let bottoms = getCleanPool('bottom');
+    let shoes = getCleanPool('shoes');
+    if (comboFilter !== 'layered') outers = [null, ...outers];
+    return { tops, outers, bottoms, shoes };
+  }
+
+  function getComboTotal(p) {
+    return BigInt(p.tops.length) * BigInt(p.outers.length) * BigInt(p.bottoms.length) * BigInt(p.shoes.length);
+  }
+
+  function comboAt(p, idxBig) {
+    const nS = BigInt(Math.max(1, p.shoes.length));
+    const nB = BigInt(Math.max(1, p.bottoms.length));
+    const nO = BigInt(Math.max(1, p.outers.length));
+    const s = Number(idxBig % nS);
+    const r1 = idxBig / nS;
+    const b = Number(r1 % nB);
+    const r2 = r1 / nB;
+    const o = Number(r2 % nO);
+    const t = Number(r2 / nO);
+    return {
+      top: p.tops[t]?.id || null,
+      outer: p.outers[o]?.id || null,
+      bottom: p.bottoms[b]?.id || null,
+      shoes: p.shoes[s]?.id || null,
+      accs: [...(state.outfit.accs || [])],
+      tucked: state.outfit.tucked
+    };
+  }
+
+  // =========================================================================
+  // 7. UI RENDERERS
+  // =========================================================================
+  function applyTheme() {
+    document.documentElement.setAttribute('data-theme', state.theme);
+    document.getElementById('meta-theme').setAttribute('content', state.theme === 'dark' ? '#0F1014' : '#F5F5F7');
+    syncSystemBars(state.theme);
+    applyLighting();
+  }
+
+  function renderLookUI() {
+    const o = state.outfit;
+    const h = scoreHarmony(o);
+    document.getElementById('harmony-badge').textContent = `${h.score}% • ${h.label}`;
+    const pools = getComboPools();
+    const total = getComboTotal(pools);
+    document.getElementById('stage-badge').textContent = `${total.toLocaleString('ru-RU')} комбо`;
+    document.getElementById('combo-count-inline').textContent = `Доступно: ${total.toLocaleString('ru-RU')}`;
+
+    const slots = ['top', 'outer', 'bottom', 'shoes'];
+    document.getElementById('look-layer-chips').innerHTML = slots.map(slot => {
+      const it = getItem(o[slot]);
+      const locked = !!state.locks[slot];
+      return `<div class="layer-chip ${locked ? 'locked' : ''}" data-cycle="${slot}">
+        <span class="dot-swatch" style="background:${it ? it.color : 'transparent'};"></span>
+        <div class="lc-text">
+          <span class="lc-cat">${CAT_LABELS[slot]}</span>
+          <span class="lc-name">${it ? it.name : 'Без слоя'}</span>
+        </div>
+        <button class="lc-lock ${locked ? 'on' : ''}" data-lock="${slot}" aria-label="Замок">${locked ? '🔒' : '🔓'}</button>
+      </div>`;
+    }).join('');
+
+    document.getElementById('btn-toggle-outer').classList.toggle('active', !!o.outer);
+    document.getElementById('btn-toggle-outer').textContent = o.outer ? 'Слой: вкл' : 'Слой: выкл';
+    document.getElementById('btn-toggle-tuck').classList.toggle('active', !!o.tucked);
+    document.getElementById('btn-toggle-tuck').textContent = o.tucked ? 'Заправлено' : 'Навыпуск';
+    const modeNames = { harmony: 'Гармония HSL', free: 'Свободный', season: 'По сезону' };
+    document.getElementById('btn-rand-mode').textContent = `Режим: ${modeNames[state.randMode]}`;
+    document.getElementById('btn-hist-back').disabled = histIdx <= 0;
+
+    document.getElementById('look-season-chips').innerHTML = ['Все', ...SEASONS].map(s =>
+      `<button class="chip ${state.seasonFilter === s ? 'active' : ''}" data-ls="${s}">${s}</button>`
+    ).join('');
+  }
+
+  function renderWardrobe() {
+    const q = (document.getElementById('wardrobe-search').value || '').trim().toLowerCase();
+    const cats = [['all', 'Все'], ['top', 'Верх'], ['outer', 'Слой'], ['bottom', 'Низ'], ['shoes', 'Обувь'], ['acc', 'Аксессуары'], ['laundry', 'В стирке']];
+    document.getElementById('wardrobe-cat-chips').innerHTML = cats.map(([k, v]) =>
+      `<button class="chip ${activeWardrobeCat === k ? 'active' : ''}" data-wc="${k}">${v}</button>`
+    ).join('');
+
+    const list = state.items.filter(i => {
+      if (activeWardrobeCat === 'laundry') { if (i.status !== 'laundry') return false; }
+      else if (activeWardrobeCat !== 'all' && i.cat !== activeWardrobeCat) return false;
+      if (q && !(`${i.name} ${i.note || ''}`.toLowerCase().includes(q))) return false;
+      return true;
+    });
+
+    document.getElementById('wardrobe-count').textContent = `${state.items.length} вещей • показано ${list.length}`;
+    const grid = document.getElementById('wardrobe-grid');
+    if (!list.length) {
+      grid.innerHTML = `<div class="empty">Ничего не найдено. Нажмите «+» чтобы добавить вещь.</div>`;
+      return;
+    }
+    grid.innerHTML = list.map(i => `
+      <div class="item-card ${i.status === 'laundry' ? 'laundry' : ''}" data-edit="${i.id}">
+        <div class="item-thumb">
+          ${i.photo ? `<img src="${i.photo}" alt="${i.name}">` : renderItemSVG(i)}
+          ${i.status === 'laundry' ? `<span class="laundry-badge">В стирке</span>` : ''}
+        </div>
+        <div class="item-name">${i.name}</div>
+        <div class="item-meta">
+          <span>${CAT_LABELS[i.cat]}</span>
+          <span class="dot-swatch" style="width:12px;height:12px;background:${i.color};"></span>
+        </div>
+      </div>`).join('');
+  }
+
+  function renderCombo() {
+    document.getElementById('combo-filter-chips').innerHTML = [['all', 'Все'], ['layered', 'Слоёные'], ['harmony', 'Гармоничные']]
+      .map(([k, v]) => `<button class="chip ${comboFilter === k ? 'active' : ''}" data-cf="${k}">${v}</button>`).join('');
+
+    const p = getComboPools();
+    const total = getComboTotal(p);
+    document.getElementById('combo-total-big').textContent = `${total.toLocaleString('ru-RU')} образов`;
+    document.getElementById('combo-formula-text').textContent = `Верх (${p.tops.length}) × Слой (${p.outers.length}) × Низ (${p.bottoms.length}) × Обувь (${p.shoes.length})`;
+
+    const grid = document.getElementById('combo-grid');
+    if (total === 0n) {
+      grid.innerHTML = `<div class="empty">Не хватает чистых вещей для генерации комбинаций.</div>`;
+      return;
+    }
+    const start = BigInt(comboPage * COMBO_PAGE_SIZE);
+    const cards = [];
+    let cursor = start;
+    let tried = 0;
+    while (cards.length < COMBO_PAGE_SIZE && cursor < total && tried < 120) {
+      const cand = comboAt(p, cursor);
+      const h = scoreHarmony(cand);
+      if (comboFilter !== 'harmony' || h.score >= 86) cards.push({ num: cursor + 1n, cand, h });
+      cursor += 1n;
+      tried++;
+    }
+    document.getElementById('combo-page-label').textContent = `Стр. ${comboPage + 1}`;
+    document.getElementById('btn-combo-prev').disabled = comboPage === 0;
+    document.getElementById('btn-combo-next').disabled = cursor >= total;
+
+    grid.innerHTML = cards.map(({ num, cand, h }) => {
+      const itT = getItem(cand.top), itO = getItem(cand.outer), itB = getItem(cand.bottom), itS = getItem(cand.shoes);
+      return `<div class="combo-card" data-cnum="${num}">
+        <div class="collage-box">
+          <div class="collage-cell">${renderItemSVG(itT)}</div>
+          <div class="collage-cell">${itO ? renderItemSVG(itO) : '<span style="font-size:10px;color:var(--text-muted);">—</span>'}</div>
+          <div class="collage-cell">${renderItemSVG(itB)}</div>
+          <div class="collage-cell">${renderItemSVG(itS)}</div>
+        </div>
+        <div class="item-meta"><span>№${num.toString()}</span><span style="color:var(--ok);">${h.score}%</span></div>
+      </div>`;
+    }).join('');
+  }
+
+  function renderFavorites() {
+    document.getElementById('fav-count').textContent = `${state.favorites.length} сохранённых образов`;
+    const grid = document.getElementById('fav-grid');
+    if (!state.favorites.length) {
+      grid.innerHTML = `<div class="empty">Пока пусто. Нажмите ♡ на вкладке «Образ», чтобы сохранить сочетание.</div>`;
+      return;
+    }
+    grid.innerHTML = state.favorites.map(f => {
+      const o = f.outfit;
+      return `<div class="fav-card">
+        <div class="collage-box" style="width:96px;height:96px;">
+          <div class="collage-cell">${renderItemSVG(getItem(o.top))}</div>
+          <div class="collage-cell">${renderItemSVG(getItem(o.outer))}</div>
+          <div class="collage-cell">${renderItemSVG(getItem(o.bottom))}</div>
+          <div class="collage-cell">${renderItemSVG(getItem(o.shoes))}</div>
+        </div>
+        <div style="min-width:0;">
+          <div style="font-weight:700;font-size:14px;margin-bottom:4px;">${f.name}</div>
+          <div class="subtitle" style="margin-bottom:8px;">${f.date} • <span style="color:var(--ok);font-weight:700;">${f.harmony}%</span></div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-sm btn-primary" data-fav-try="${f.id}">В 3D</button>
+            <button class="btn btn-sm" data-fav-del="${f.id}" style="color:var(--danger);">Удалить</button>
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  function renderAvatarTab() {
+    const av = state.avatar;
+    document.getElementById('av-presets').innerHTML = Object.entries(BODY_PRESETS)
+      .map(([k, p]) => `<button class="chip ${av.preset === k ? 'active' : ''}" data-preset="${k}">${p.label}</button>`).join('');
+    document.getElementById('sl-height').value = av.height;
+    document.getElementById('val-height').textContent = `${av.height} см`;
+    document.getElementById('sl-heads').value = av.heads;
+    document.getElementById('val-heads').textContent = av.heads.toFixed(1);
+    document.getElementById('sl-shoulders').value = av.shoulders;
+    document.getElementById('val-shoulders').textContent = av.shoulders.toFixed(2);
+    document.getElementById('sl-waist').value = av.waist;
+    document.getElementById('val-waist').textContent = av.waist.toFixed(2);
+    document.getElementById('sl-hips').value = av.hips;
+    document.getElementById('val-hips').textContent = av.hips.toFixed(2);
+    document.getElementById('sl-muscle').value = av.muscle;
+    document.getElementById('val-muscle').textContent = av.muscle.toFixed(2);
+    document.getElementById('sl-legs').value = av.legs;
+    document.getElementById('val-legs').textContent = av.legs.toFixed(3);
+
+    document.getElementById('av-skin').innerHTML = SKIN_TONES.map(c =>
+      `<button class="swatch ${av.skin === c ? 'active' : ''}" style="background:${c};" data-skin="${c}"></button>`).join('');
+    document.getElementById('av-hair').innerHTML = [['curtains','Шторки'],['crop','Кроп'],['side','Набок'],['curly','Кудрявый'],['bob','Каре'],['long','Длинные'],['bun','Пучок'],['buzz','Ёжик']]
+      .map(([k, v]) => `<button class="chip ${av.hair === k ? 'active' : ''}" data-hair="${k}">${v}</button>`).join('');
+    document.getElementById('av-hair-color').innerHTML = HAIR_COLORS.map(c =>
+      `<button class="swatch ${av.hairColor === c ? 'active' : ''}" style="background:${c};" data-hcol="${c}"></button>`).join('');
+    document.getElementById('av-face').innerHTML = [['minimal','Минимализм'],['detailed','Лицо']]
+      .map(([k, v]) => `<button class="chip ${av.faceMode === k ? 'active' : ''}" data-face="${k}">${v}</button>`).join('');
+    document.getElementById('av-beard').innerHTML = [['none','Без бороды'],['stubble','Щетина'],['beard','Борода']]
+      .map(([k, v]) => `<button class="chip ${av.beard === k ? 'active' : ''}" data-beard="${k}">${v}</button>`).join('');
+    document.getElementById('av-lighting').innerHTML = [['studio','Студия'],['daylight','Дневной'],['warm','Тёплый'],['night','Ночь']]
+      .map(([k, v]) => `<button class="chip ${av.lighting === k ? 'active' : ''}" data-light="${k}">${v}</button>`).join('');
+    updateStorageInfo();
+  }
+
+  function updateStorageInfo() {
+    try {
+      const kb = Math.round(((localStorage.getItem(STORAGE_KEY) || '').length * 2) / 1024);
+      const el = document.getElementById('storage-info');
+      if (el) el.textContent = `Память localStorage: ~${kb} КБ из ~5000 КБ`;
+    } catch {}
+  }
+
+  // =========================================================================
+  // 8. ACTIONS: RANDOMIZE, TABS, PNG EXPORT, ITEM SHEET
+  // =========================================================================
+  function pushHistory(outfit) {
+    history = history.slice(0, histIdx + 1);
+    history.push(structuredClone(outfit));
+    if (history.length > 30) history.shift();
+    histIdx = history.length - 1;
+  }
+
+  function randomize() {
+    vibrate(10);
+    const tops = getCleanPool('top');
+    const outers = [null, ...getCleanPool('outer')];
+    const bottoms = getCleanPool('bottom');
+    const shoes = getCleanPool('shoes');
+    const attempts = state.randMode === 'harmony' ? 24 : 1;
+    let best = null;
+    for (let i = 0; i < attempts; i++) {
+      const cand = {
+        top: state.locks.top ? state.outfit.top : (tops[Math.floor(Math.random() * tops.length)]?.id || state.outfit.top),
+        outer: state.locks.outer ? state.outfit.outer : (outers[Math.floor(Math.random() * outers.length)]?.id || null),
+        bottom: state.locks.bottom ? state.outfit.bottom : (bottoms[Math.floor(Math.random() * bottoms.length)]?.id || state.outfit.bottom),
+        shoes: state.locks.shoes ? state.outfit.shoes : (shoes[Math.floor(Math.random() * shoes.length)]?.id || state.outfit.shoes),
+        accs: [...(state.outfit.accs || [])],
+        tucked: state.outfit.tucked
+      };
+      if (state.randMode !== 'harmony') { best = cand; break; }
+      const s = scoreHarmony(cand).score;
+      if (s >= 90) { best = cand; break; }
+      if (!best || s > scoreHarmony(best).score) best = cand;
+    }
+    if (best) {
+      state.outfit = best;
+      pushHistory(best);
+      saveState();
+      build3DClothes(getMetrics());
+      renderLookUI();
+    }
+  }
+
+  function switchTab(tab) {
+    vibrate(8);
+    activeTab = tab;
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === `view-${tab}`));
+
+    const stage = document.getElementById('stage-host');
+    const fab = document.getElementById('fab-add');
+    if (tab === 'look') {
+      stage.classList.remove('hidden-stage', 'compact-stage');
+      fab.classList.remove('visible');
+      renderLookUI();
+      setTimeout(resize3D, 40);
+    } else if (tab === 'avatar') {
+      stage.classList.remove('hidden-stage');
+      stage.classList.add('compact-stage');
+      fab.classList.remove('visible');
+      renderAvatarTab();
+      setTimeout(resize3D, 40);
+    } else {
+      stage.classList.add('hidden-stage');
+      fab.classList.toggle('visible', tab === 'wardrobe');
+      if (tab === 'wardrobe') renderWardrobe();
+      if (tab === 'combo') renderCombo();
+      if (tab === 'favorites') renderFavorites();
+    }
+    document.getElementById('views-wrap').scrollTop = 0;
+  }
+
+  async function exportPNG() {
+    if (!webglOk || !renderer || !scene || !camera) { toast('WebGL недоступен для снимка 3D'); return; }
+    renderer.render(scene, camera);
+    const glCanvas = document.getElementById('gl-canvas');
+    const out = document.createElement('canvas');
+    out.width = 720; out.height = 1040;
+    const ctx = out.getContext('2d');
+    ctx.fillStyle = state.theme === 'dark' ? '#12141A' : '#F5F5F7';
+    ctx.fillRect(0, 0, out.width, out.height);
+    const scale = Math.min(700 / glCanvas.width, 720 / glCanvas.height);
+    const dw = glCanvas.width * scale, dh = glCanvas.height * scale;
+    ctx.drawImage(glCanvas, (720 - dw) / 2, 20, dw, dh);
+
+    ctx.fillStyle = state.theme === 'dark' ? '#181A20' : '#FFFFFF';
+    ctx.beginPath(); ctx.roundRect(36, 750, 648, 250, 24); ctx.fill();
+    const h = scoreHarmony(state.outfit);
+    ctx.fillStyle = state.theme === 'dark' ? '#F4F5F7' : '#111216';
+    ctx.font = 'bold 28px sans-serif'; ctx.fillText('LookLab 3D', 68, 800);
+    ctx.fillStyle = '#237A50'; ctx.font = 'bold 22px sans-serif'; ctx.fillText(`${h.score}% • ${h.label}`, 450, 800);
+
+    const worn = ['top', 'outer', 'bottom', 'shoes'].map(k => getItem(state.outfit[k])).filter(Boolean);
+    worn.forEach((it, idx) => {
+      ctx.fillStyle = it.color;
+      ctx.beginPath(); ctx.arc(78, 848 + idx * 34, 9, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = state.theme === 'dark' ? '#E4E6EB' : '#1E2026';
+      ctx.font = '21px sans-serif';
+      ctx.fillText(`${CAT_LABELS[it.cat]}: ${it.name}`, 98, 855 + idx * 34);
+    });
+
+    out.toBlob(async blob => {
+      if (!blob) return;
+      const ok = await saveOrShareFile({
+        filename: `looklab-${Date.now()}.png`,
+        blob,
+        title: 'Мой образ LookLab 3D'
+      });
+      if (ok && !isNativeApp()) toast('Карточка сохранена в PNG');
+    }, 'image/png');
+  }
+
+  // ---- Item Bottom Sheet ----
+  let fPattern = 'solid';
+  let fSub = 'tshirt';
+  let fSeasons = ['Лето', 'Демисезон'];
+
+  function renderSheetSubtypes(cat) {
+    document.getElementById('f-subtypes').innerHTML = SUBTYPES[cat].map(([k, v]) => {
+      const mock = { cat, sub: k, color: document.getElementById('f-color').value, color2: document.getElementById('f-color2').value, pattern: fPattern };
+      return `<button type="button" class="subtype-btn ${fSub === k ? 'active' : ''}" data-sub="${k}">${renderItemSVG(mock)}<span>${v}</span></button>`;
+    }).join('');
+  }
+
+  function updateSheetPreview() {
+    const item = {
+      cat: document.getElementById('f-cat').value,
+      sub: fSub,
+      color: document.getElementById('f-color').value,
+      color2: document.getElementById('f-color2').value,
+      pattern: fPattern
+    };
+    const box = document.getElementById('live-2d-preview');
+    box.innerHTML = tempPhoto ? `<img src="${tempPhoto}" style="width:100%;height:100%;object-fit:cover;">` : renderItemSVG(item);
+    document.getElementById('btn-pick-photo-color').style.display = tempPhoto ? 'inline-flex' : 'none';
+    document.getElementById('btn-clear-photo').style.display = tempPhoto ? 'inline-flex' : 'none';
+  }
+
+  function openItemSheet(item = null) {
+    editingId = item ? item.id : null;
+    tempPhoto = item?.photo || null;
+    document.getElementById('sheet-title').textContent = item ? 'Редактировать вещь' : 'Новая вещь';
+    const catSel = document.getElementById('f-cat');
+    catSel.innerHTML = Object.entries(CAT_LABELS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+    catSel.value = item ? item.cat : 'top';
+    fSub = item ? item.sub : SUBTYPES[catSel.value][0][0];
+    fPattern = item ? (item.pattern || 'solid') : 'solid';
+    fSeasons = item ? [...(item.seasons || [])] : ['Лето', 'Демисезон'];
+
+    document.getElementById('f-name').value = item ? item.name : '';
+    document.getElementById('f-fit').value = item ? (item.fit || 'regular') : 'regular';
+    document.getElementById('f-color').value = item ? item.color : '#1C283B';
+    document.getElementById('f-color-hex').value = document.getElementById('f-color').value;
+    document.getElementById('f-color2').value = item ? (item.color2 || '#E8E5DF') : '#E8E5DF';
+    document.getElementById('f-color2-hex').value = document.getElementById('f-color2').value;
+    document.getElementById('f-status').value = item ? (item.status || 'clean') : 'clean';
+    document.getElementById('f-note').value = item ? (item.note || '') : '';
+    document.getElementById('f-edit-actions').style.display = item ? 'flex' : 'none';
+
+    document.getElementById('f-quick-colors').innerHTML = QUICK_COLORS.map(c =>
+      `<button type="button" class="swatch" style="width:26px;height:26px;background:${c};" data-qc="${c}"></button>`).join('');
+    document.getElementById('f-patterns').innerHTML = PATTERNS.map(([k, v]) =>
+      `<button type="button" class="chip ${fPattern === k ? 'active' : ''}" data-fp="${k}">${v}</button>`).join('');
+    document.getElementById('f-seasons').innerHTML = SEASONS.map(s =>
+      `<button type="button" class="chip ${fSeasons.includes(s) ? 'active' : ''}" data-fse="${s}">${s}</button>`).join('');
+
+    renderSheetSubtypes(catSel.value);
+    updateSheetPreview();
+    document.getElementById('item-sheet').classList.add('open');
+  }
+
+  function saveSheetItem(tryIn3D = false) {
+    const name = document.getElementById('f-name').value.trim();
+    if (!name) { toast('Введите название вещи'); return null; }
+    const obj = {
+      id: editingId || ('i_' + Date.now()),
+      name,
+      cat: document.getElementById('f-cat').value,
+      sub: fSub,
+      fit: document.getElementById('f-fit').value,
+      color: document.getElementById('f-color').value,
+      color2: document.getElementById('f-color2').value,
+      pattern: fPattern,
+      seasons: fSeasons.length ? fSeasons : ['Демисезон'],
+      status: document.getElementById('f-status').value,
+      note: document.getElementById('f-note').value.trim(),
+      photo: tempPhoto || null
+    };
+    if (editingId) state.items = state.items.map(i => i.id === editingId ? obj : i);
+    else state.items.unshift(obj);
+
+    if (tryIn3D) {
+      if (obj.cat === 'acc') {
+        if (!state.outfit.accs.includes(obj.id)) state.outfit.accs.push(obj.id);
+      } else {
+        state.outfit[obj.cat] = obj.id;
+      }
+      pushHistory(state.outfit);
+    }
+    saveState();
+    document.getElementById('item-sheet').classList.remove('open');
+    renderWardrobe();
+    if (tryIn3D) {
+      rebuildAvatarAndClothes();
+      switchTab('look');
+      toast('Примерено на 3D-аватара');
+    } else {
+      toast(editingId ? 'Вещь обновлена' : 'Вещь добавлена');
+    }
+    return obj;
+  }
+
+  // =========================================================================
+  // 9. EVENT BINDINGS
+  // =========================================================================
+  document.querySelectorAll('.nav-btn').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+  document.querySelectorAll('.cam-btn').forEach(b => b.addEventListener('click', () => setCamPreset(b.dataset.cam)));
+  document.getElementById('btn-autorotate').addEventListener('click', e => {
+    camState.autoRotate = !camState.autoRotate;
+    e.currentTarget.classList.toggle('active', camState.autoRotate);
+  });
+
+  document.getElementById('btn-randomize').addEventListener('click', randomize);
+  document.getElementById('btn-hist-back').addEventListener('click', () => {
+    if (histIdx > 0) {
+      histIdx--;
+      state.outfit = structuredClone(history[histIdx]);
+      saveState();
+      build3DClothes(getMetrics());
+      renderLookUI();
+    }
+  });
+  document.getElementById('btn-export-png').addEventListener('click', exportPNG);
+  document.getElementById('btn-toggle-outer').addEventListener('click', () => {
+    if (state.outfit.outer) state.outfit.outer = null;
+    else state.outfit.outer = getCleanPool('outer')[0]?.id || null;
+    pushHistory(state.outfit); saveState(); build3DClothes(getMetrics()); renderLookUI();
+  });
+  document.getElementById('btn-toggle-tuck').addEventListener('click', () => {
+    state.outfit.tucked = !state.outfit.tucked;
+    saveState(); build3DClothes(getMetrics()); renderLookUI();
+  });
+  document.getElementById('btn-rand-mode').addEventListener('click', () => {
+    const order = ['harmony', 'free', 'season'];
+    state.randMode = order[(order.indexOf(state.randMode) + 1) % order.length];
+    saveState(); renderLookUI();
+  });
+
+  document.getElementById('look-layer-chips').addEventListener('click', e => {
+    const lockBtn = e.target.closest('button[data-lock]');
+    if (lockBtn) {
+      e.stopPropagation();
+      vibrate(8);
+      const s = lockBtn.dataset.lock;
+      state.locks[s] = !state.locks[s];
+      saveState(); renderLookUI();
+      return;
+    }
+    const chip = e.target.closest('.layer-chip');
+    if (!chip) return;
+    const slot = chip.dataset.cycle;
+    let pool = state.items.filter(i => i.cat === slot && i.status !== 'laundry');
+    if (slot === 'outer') pool = [null, ...pool];
+    if (!pool.length) return;
+    const idx = pool.findIndex(x => (x?.id || null) === (state.outfit[slot] || null));
+    state.outfit[slot] = pool[(idx + 1) % pool.length]?.id || null;
+    pushHistory(state.outfit); saveState(); build3DClothes(getMetrics()); renderLookUI();
+  });
+
+  document.getElementById('look-season-chips').addEventListener('click', e => {
+    const b = e.target.closest('button[data-ls]');
+    if (!b) return;
+    state.seasonFilter = b.dataset.ls;
+    saveState(); renderLookUI();
+  });
+
+  // Favorites sheet
+  document.getElementById('btn-fav-open').addEventListener('click', () => {
+    document.getElementById('fav-name-input').value = '';
+    document.getElementById('fav-sheet').classList.add('open');
+  });
+  document.getElementById('btn-fav-save').addEventListener('click', () => {
+    const name = document.getElementById('fav-name-input').value.trim() || `Образ #${state.favorites.length + 1}`;
+    state.favorites.unshift({
+      id: 'fav_' + Date.now(),
+      name,
+      date: new Date().toLocaleDateString('ru-RU'),
+      harmony: scoreHarmony(state.outfit).score,
+      outfit: structuredClone(state.outfit)
+    });
+    saveState();
+    document.getElementById('fav-sheet').classList.remove('open');
+    toast('Сохранено в избранное');
+  });
+  document.getElementById('fav-sheet').addEventListener('click', e => {
+    if (e.target.id === 'fav-sheet') e.target.classList.remove('open');
+  });
+  document.getElementById('fav-grid').addEventListener('click', e => {
+    const tryBtn = e.target.closest('button[data-fav-try]');
+    if (tryBtn) {
+      const f = state.favorites.find(x => x.id === tryBtn.dataset.favTry);
+      if (f) { state.outfit = structuredClone(f.outfit); pushHistory(state.outfit); saveState(); rebuildAvatarAndClothes(); switchTab('look'); }
+    }
+    const delBtn = e.target.closest('button[data-fav-del]');
+    if (delBtn) {
+      state.favorites = state.favorites.filter(x => x.id !== delBtn.dataset.favDel);
+      saveState(); renderFavorites();
+    }
+  });
+
+  // Wardrobe & Item Sheet
+  document.getElementById('wardrobe-search').addEventListener('input', renderWardrobe);
+  document.getElementById('wardrobe-cat-chips').addEventListener('click', e => {
+    const b = e.target.closest('button[data-wc]');
+    if (b) { activeWardrobeCat = b.dataset.wc; renderWardrobe(); }
+  });
+  document.getElementById('wardrobe-grid').addEventListener('click', e => {
+    const c = e.target.closest('.item-card');
+    if (c) openItemSheet(getItem(c.dataset.edit));
+  });
+  document.getElementById('fab-add').addEventListener('click', () => openItemSheet());
+  document.getElementById('btn-add-top').addEventListener('click', () => openItemSheet());
+  document.getElementById('btn-close-sheet').addEventListener('click', () => document.getElementById('item-sheet').classList.remove('open'));
+  document.getElementById('item-sheet').addEventListener('click', e => {
+    if (e.target.id === 'item-sheet') e.target.classList.remove('open');
+  });
+  document.getElementById('f-cat').addEventListener('change', e => {
+    fSub = SUBTYPES[e.target.value][0][0];
+    renderSheetSubtypes(e.target.value);
+    updateSheetPreview();
+  });
+  document.getElementById('f-subtypes').addEventListener('click', e => {
+    const b = e.target.closest('button[data-sub]');
+    if (!b) return;
+    fSub = b.dataset.sub;
+    renderSheetSubtypes(document.getElementById('f-cat').value);
+    updateSheetPreview();
+  });
+  ['f-color', 'f-color2'].forEach(id => {
+    document.getElementById(id).addEventListener('input', e => {
+      document.getElementById(id + '-hex').value = e.target.value;
+      renderSheetSubtypes(document.getElementById('f-cat').value);
+      updateSheetPreview();
+    });
+  });
+  document.getElementById('f-quick-colors').addEventListener('click', e => {
+    const b = e.target.closest('button[data-qc]');
+    if (!b) return;
+    document.getElementById('f-color').value = b.dataset.qc;
+    document.getElementById('f-color-hex').value = b.dataset.qc;
+    renderSheetSubtypes(document.getElementById('f-cat').value);
+    updateSheetPreview();
+  });
+  document.getElementById('f-patterns').addEventListener('click', e => {
+    const b = e.target.closest('button[data-fp]');
+    if (!b) return;
+    fPattern = b.dataset.fp;
+    document.querySelectorAll('#f-patterns .chip').forEach(c => c.classList.toggle('active', c.dataset.fp === fPattern));
+    updateSheetPreview();
+  });
+  document.getElementById('f-seasons').addEventListener('click', e => {
+    const b = e.target.closest('button[data-fse]');
+    if (!b) return;
+    const s = b.dataset.fse;
+    fSeasons = fSeasons.includes(s) ? fSeasons.filter(x => x !== s) : [...fSeasons, s];
+    b.classList.toggle('active');
+  });
+  document.getElementById('f-photo').addEventListener('change', e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement('canvas');
+        const max = 320;
+        const sc = Math.min(max / img.width, max / img.height, 1);
+        c.width = Math.round(img.width * sc);
+        c.height = Math.round(img.height * sc);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        tempPhoto = c.toDataURL('image/jpeg', 0.78);
+        updateSheetPreview();
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+  document.getElementById('btn-pick-photo-color').addEventListener('click', () => {
+    if (!tempPhoto) return;
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = 1; c.height = 1;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, img.width * 0.35, img.height * 0.35, img.width * 0.3, img.height * 0.3, 0, 0, 1, 1);
+      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+      const hex = '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+      document.getElementById('f-color').value = hex;
+      document.getElementById('f-color-hex').value = hex;
+      updateSheetPreview();
+      toast('Цвет взят с фото');
+    };
+    img.src = tempPhoto;
+  });
+  document.getElementById('btn-clear-photo').addEventListener('click', () => { tempPhoto = null; updateSheetPreview(); });
+  document.getElementById('btn-save-item').addEventListener('click', () => saveSheetItem(false));
+  document.getElementById('btn-try-3d').addEventListener('click', () => saveSheetItem(true));
+  document.getElementById('btn-dup-item').addEventListener('click', () => {
+    const it = getItem(editingId);
+    if (!it) return;
+    state.items.unshift({ ...structuredClone(it), id: 'i_' + Date.now(), name: it.name + ' (копия)' });
+    saveState(); document.getElementById('item-sheet').classList.remove('open'); renderWardrobe(); toast('Дублировано');
+  });
+  document.getElementById('btn-del-item').addEventListener('click', () => {
+    if (!editingId) return;
+    state.items = state.items.filter(i => i.id !== editingId);
+    saveState(); document.getElementById('item-sheet').classList.remove('open'); renderWardrobe(); toast('Удалено');
+  });
+
+  // Combo events
+  document.getElementById('combo-filter-chips').addEventListener('click', e => {
+    const b = e.target.closest('button[data-cf]');
+    if (!b) return;
+    comboFilter = b.dataset.cf; comboPage = 0; renderCombo();
+  });
+  document.getElementById('btn-combo-prev').addEventListener('click', () => { if (comboPage > 0) { comboPage--; renderCombo(); } });
+  document.getElementById('btn-combo-next').addEventListener('click', () => { comboPage++; renderCombo(); });
+  document.getElementById('btn-combo-jump').addEventListener('click', () => {
+    const val = parseInt(document.getElementById('combo-jump-num').value, 10);
+    if (!val || val < 1) return;
+    const p = getComboPools();
+    const total = getComboTotal(p);
+    const idx = BigInt(val - 1);
+    if (idx >= total) { toast('Номер больше общего числа комбинаций'); return; }
+    state.outfit = comboAt(p, idx);
+    pushHistory(state.outfit); saveState(); build3DClothes(getMetrics()); switchTab('look');
+  });
+  document.getElementById('combo-grid').addEventListener('click', e => {
+    const c = e.target.closest('.combo-card');
+    if (!c) return;
+    const p = getComboPools();
+    state.outfit = comboAt(p, BigInt(c.dataset.cnum) - 1n);
+    pushHistory(state.outfit); saveState(); build3DClothes(getMetrics()); switchTab('look');
+    toast(`Образ №${c.dataset.cnum}`);
+  });
+
+  // Avatar live sliders & controls
+  const bindSlider = (id, key, fmt) => {
+    document.getElementById(id).addEventListener('input', e => {
+      state.avatar[key] = parseFloat(e.target.value);
+      document.getElementById(id.replace('sl-', 'val-')).textContent = fmt(state.avatar[key]);
+      saveState();
+      rebuildAvatarAndClothes();
+    });
+  };
+  bindSlider('sl-height', 'height', v => `${Math.round(v)} см`);
+  bindSlider('sl-heads', 'heads', v => v.toFixed(1));
+  bindSlider('sl-shoulders', 'shoulders', v => v.toFixed(2));
+  bindSlider('sl-waist', 'waist', v => v.toFixed(2));
+  bindSlider('sl-hips', 'hips', v => v.toFixed(2));
+  bindSlider('sl-muscle', 'muscle', v => v.toFixed(2));
+  bindSlider('sl-legs', 'legs', v => v.toFixed(3));
+
+  document.getElementById('view-avatar').addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.preset) {
+      const p = BODY_PRESETS[b.dataset.preset];
+      Object.assign(state.avatar, { preset: b.dataset.preset, height: p.height, heads: p.heads, shoulders: p.shoulders, waist: p.waist, hips: p.hips, muscle: p.muscle, legs: p.legs });
+      saveState(); rebuildAvatarAndClothes(); renderAvatarTab();
+    }
+    if (b.dataset.skin) { state.avatar.skin = b.dataset.skin; saveState(); rebuildAvatarAndClothes(); renderAvatarTab(); }
+    if (b.dataset.hair) { state.avatar.hair = b.dataset.hair; saveState(); rebuildAvatarAndClothes(); renderAvatarTab(); }
+    if (b.dataset.hcol) { state.avatar.hairColor = b.dataset.hcol; saveState(); rebuildAvatarAndClothes(); renderAvatarTab(); }
+    if (b.dataset.face) { state.avatar.faceMode = b.dataset.face; saveState(); rebuildAvatarAndClothes(); renderAvatarTab(); }
+    if (b.dataset.beard) { state.avatar.beard = b.dataset.beard; saveState(); rebuildAvatarAndClothes(); renderAvatarTab(); }
+    if (b.dataset.light) { state.avatar.lighting = b.dataset.light; saveState(); applyLighting(); renderAvatarTab(); }
+  });
+
+  document.getElementById('btn-theme-light').addEventListener('click', () => { state.theme = 'light'; saveState(); applyTheme(); });
+  document.getElementById('btn-theme-dark').addEventListener('click', () => { state.theme = 'dark'; saveState(); applyTheme(); });
+  document.getElementById('btn-install-pwa').addEventListener('click', async () => {
+    if (deferredInstallPrompt) { deferredInstallPrompt.prompt(); deferredInstallPrompt = null; }
+  });
+  document.getElementById('btn-ios-hint').addEventListener('click', () => toast('На iPhone: Поделиться → На экран «Домой»'));
+  document.getElementById('btn-export-json').addEventListener('click', async () => {
+    const ok = await saveOrShareFile({
+      filename: 'looklab-3d-backup.json',
+      text: JSON.stringify(state, null, 2),
+      title: 'Бэкап LookLab 3D'
+    });
+    if (ok && !isNativeApp()) toast('JSON сохранён');
+  });
+  document.getElementById('btn-import-json').addEventListener('click', () => document.getElementById('import-json-input').click());
+  document.getElementById('import-json-input').addEventListener('change', e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      try {
+        const parsed = JSON.parse(ev.target.result);
+        if (!Array.isArray(parsed.items)) throw new Error();
+        state = { ...structuredClone(DEFAULT_STATE), ...parsed };
+        saveState(); applyTheme(); rebuildAvatarAndClothes(); renderLookUI(); toast('Импортировано');
+      } catch { toast('Ошибка чтения JSON'); }
+    };
+    reader.readAsText(file);
+  });
+  document.getElementById('btn-reset-capsule').addEventListener('click', () => {
+    state = structuredClone(DEFAULT_STATE);
+    saveState(); applyTheme(); rebuildAvatarAndClothes(); renderLookUI(); renderAvatarTab(); toast('Капсула сброшена');
+  });
+
+  // =========================================================================
+  // 10. BOOT
+  // =========================================================================
+  let booted = false;
+  function boot() {
+    if (booted) return;
+    booted = true;
+    applyTheme();
+    initAndroidBackButton();
+    init3D();
+    renderLookUI();
+    renderWardrobe();
+  }
+
+  if (document.readyState === 'complete') {
+    boot();
+  } else {
+    window.addEventListener('load', boot);
+  }
+})();
+</script>
+</body>
+</html>
